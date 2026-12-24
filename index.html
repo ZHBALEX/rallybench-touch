@@ -22,11 +22,16 @@
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" sizes="any">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <link rel="manifest" href="/icons/site.webmanifest">
-<style>html,body{margin:0;height:100%;background:#0b0e0d;overflow:hidden;overscroll-behavior:none}#view{position:fixed;inset:0;width:100vw;height:100vh;display:block}noscript{position:fixed;inset:0;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;color:#e9e4d8}</style>
+<style>html,body{margin:0;height:100%;background:#0b0e0d;overflow:hidden;overscroll-behavior:none}#view{position:fixed;inset:0;width:100vw;height:100vh;display:block}noscript{position:fixed;inset:0;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;color:#e9e4d8}
+#park-entry{position:fixed;z-index:15;right:max(16px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));background:#0b1314cd;color:#ffcf58;text-decoration:none;border:1px solid #ffffff55;border-radius:25px;font:600 14px system-ui;padding:11px 16px;touch-action:manipulation}
+body:has(.ui:not([data-page="loading"],[data-page="menu"],[data-page="fatal"])) #park-entry{display:none}
+@media(max-width:650px){#park-entry{font-size:12px;padding:9px 12px}#park-entry span{display:none}}
+</style>
 </head>
-<body><canvas id="view" tabindex="-1"></canvas><noscript>This game needs JavaScript and WebGPU.</noscript>
+<body><a id="park-entry" href="./skyline/"><span>Park Explore · </span>Skyline Drive ↗</a><canvas id="view" tabindex="-1"></canvas><noscript>This game needs JavaScript and WebGPU.</noscript>
 <script type="module">
 import { isHandheld } from '/src/ui/device.ts';
+if (/[?&](auto|shot|film|keys|s|step|test|drive)=/.test(location.search) || new URLSearchParams(location.search).get('ui') === '0') document.getElementById('park-entry').hidden = true;
 if (navigator.gpu) import('/src/main.ts');
 else if (isHandheld()) import('/src/ui/handheld.ts');
 else import('/src/ui/nogpu.ts');

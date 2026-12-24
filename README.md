@@ -1,5 +1,9 @@
 # Trollvei 84 · Touch Edition
 
+[Start stage directly](https://zhbalex.github.io/rallybench-touch/?drive=1) · [Park Explore / Skyline Drive](https://zhbalex.github.io/rallybench-touch/skyline/) · [Compare park lighting](https://zhbalex.github.io/rallybench-touch/skyline/compare/)
+
+The separate Skyline Drive road test combines the HikerForest Shenandoah world and garage with Trollvei 84 driving dynamics, adapted asphalt maps and a downsampled film grade. Its WebGL2 page loads independently. See [credits](public/skyline/park-credits.txt) and [tests and limitations](docs/agent-loop/PROJECT.md#skyline-drive-test-scene).
+
 [Play on GitHub Pages](https://zhbalex.github.io/rallybench-touch/) · [Compare four mobile frames](https://zhbalex.github.io/rallybench-touch/compare/) · [Original Trollvei 84 by @matthewabides](https://github.com/matthewthedude/rallybench) · [Attribution](CREDITS.md)
 
 Adapted by ZHBALEX from upstream 331b87d. This independent edition adds touch steering and pedals, a mobile graphics budget and device-local scores. The original stage, car, artwork and sound retain their original credits and licences. Code is MIT and assets are CC BY 4.0 except where otherwise specified. The upstream notes below describe the desktop release.

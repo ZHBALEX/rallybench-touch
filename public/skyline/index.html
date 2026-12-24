@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Skyline Drive · Park Explore</title>
+<meta name="theme-color" content="#172723">
+<link rel="icon" href="../icons/icon.svg">
+<link rel="modulepreload" href="./park.mjs">
+<link rel="stylesheet" href="drive.css">
+<body>
+<canvas id="view" aria-label="Skyline Drive in Shenandoah"></canvas>
+<div id="boot"><div><small>PARK EXPLORE &nbsp; / &nbsp; SHENANDOAH</small><h1>Skyline Drive</h1><p id="loading">Opening the mountain road…</p><a href="../">← Trollvei 84</a></div></div>
+<main hidden>
+<header>
+<button id="route" aria-label="Choose a section of Skyline Drive">
+<svg viewBox="0 0 48 48" class="badge"><path d="M23.5 2 44 10v15q-2 13-20 21Q6 38 4 25V10z"/><path d="M8 25 18 13l6 7 5-9 11 14M10 28h17c5 0 4 2 1 3l-10 3q-4 2 6 6" /></svg>
+<span><small>PARK EXPLORE</small><b>Skyline Drive <i>⌄</i></b></span></button>
+<nav>
+<button id="weather" aria-label="Change weather"></button>
+<button id="camera" aria-label="Change camera"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+<button id="pause" aria-label="Pause and options"><svg viewBox="0 0 24 24"><path stroke-width="3.3" d="M8 5v14M16 5v14"/></svg></button>
+</nav>
+</header>
+<section id="course"><svg viewBox="0 0 134 120"><path id="track" /><path id="ahead"/><path id="arrow" d="m67 81 9 21-9-4-9 4z"/></svg><p><span id="station"></span><em> / </em><span id="height"></span></p></section>
+<section id="cluster"><div><output id="speed">0</output><span><strong id="gear">1</strong><small>KM/H</small></span></div><div id="rpm"></div></section>
+<div id="tip"></div>
+<div id="pad">
+<button id="steer" aria-label="Slide to steer"><span>‹ &nbsp; ›</span></button>
+<div><button id="hand" aria-label="Handbrake"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M4 5q-6 7 0 14M20 5q6 7 0 14M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg></button>
+<button id="brake" aria-label="Brake or reverse"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+<button id="gas" aria-label="Accelerate"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button></div>
+</div>
+</main>
+<dialog id="menu">
+<form method="dialog">
+<button id="close" aria-label="Close">×</button>
+<small>SHENANDOAH &nbsp; / &nbsp; VIRGINIA</small><h2>Skyline Drive</h2>
+<div id="fields"></div>
+<div class="actions"><button value="recover" id="recover">Back to road</button><button value="drive" id="resume">Drive →</button></div>
+<p id="hint"></p>
+<div id="links"><a href="../">Trollvei 84</a><a id="compare" href="compare/">Compare views</a><a id="credits" href="park-credits.txt">Credits</a></div>
+<footer>Park Explore · ZHBALEX &nbsp; / &nbsp; <a href="https://github.com/matthewthedude/rallybench">Trollvei 84 · @matthewabides</a><br>Adapted physics, road maps and film grade · <a href="../licences.txt">MIT &amp; CC BY 4.0</a></footer>
+</form></dialog>
+<script type="module">
+import('./drive.mjs').catch(e=>{
+  document.querySelector('#boot').hidden=false;
+  document.querySelector('#loading').textContent=e.message;
+  const retry=document.createElement('a');retry.href=location.href;retry.textContent='Reload ↻';document.querySelector('#loading').after(retry);
+  console.error(e)
+})
+</script>
+</body>
+</html>
