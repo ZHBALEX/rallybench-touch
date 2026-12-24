@@ -1,5 +1,6 @@
 /** The picture side of the game: canvas, renderer and everything that hangs on it. The game and the still pictures of the film both draw through here. */
 import { mobileRender } from '../core/texture-budget';
+import { RainStartup } from '../rain/startup';
 import type { HudState, Settings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import type { Gpu } from '../core/gpu';
@@ -63,8 +64,34 @@ export class Scene {
     for (const { q, module } of pending) {
       if (had(q.name)) continue;
       await loading.run(q.title, q.weight, async () => {
-        const undo = remember(R, R.main, R.car, R.scatter); let gone = false, why = await tryOut(d, async () => { const C = (await module)?.[q.cls]; if (!C) { gone = true; throw new Error('no file'); } const p = new C(R); await p.load(loader).catch((e: unknown) => { gone = /^Error: 404/.test(String(e)); throw e; }); if (typeof p.draw === 'function' && !had(q.name)) R.parts.unshift(p); this.parts.set(q.name, p); });
-        why ||= await this.test(q.sun); if (!why) return; undo(); this.parts.delete(q.name); this.missing.push(q.name); if (gone) console.warn(`${q.name}: not there yet: ${brief(why)}`); else console.error(`${q.name} is broken and stays out: ${brief(why)}`);
+        const undo = remember(R, R.main, R.car, R.scatter);
+        const rain = q.name === 'rain' ? new RainStartup(this.quickBoot, x => loading.part(q.title, x)) : null;
+        let gone = false;
+        const install = async () => {
+          const C = (await module)?.[q.cls];
+          rain?.step();
+          if (!C) { gone = true; throw new Error('no file'); }
+          const p = new C(R);
+          try {
+            if (rain) await p.load(loader, rain);
+            else await p.load(loader);
+          } catch (e) { gone = /^Error: 404/.test(String(e)); throw e; }
+          rain?.check();
+          if (typeof p.draw === 'function' && !had(q.name)) R.parts.unshift(p);
+          this.parts.set(q.name, p);
+        };
+        // Time out only cancellable initialization. tryOut must still pop both
+        // device-wide error scopes before a different module starts.
+        let why = await tryOut(d, () => rain ? rain.run(install) : install());
+        why ||= await this.test(q.sun);
+        if (!why) { rain?.commit(); return; }
+        undo();
+        rain?.cancel();
+        this.parts.delete(q.name);
+        this.missing.push(q.name);
+        if (rain?.timedOut) console.warn(brief(why));
+        else if (gone) console.warn(`${q.name}: not there yet: ${brief(why)}`);
+        else console.error(`${q.name} is broken and stays out: ${brief(why)}`);
       });
     }
   }
@@ -117,7 +144,7 @@ export class Scene {
     return i;
   }
   /** A new run or a jump of the car: the glass is as wet as it has to be there, the air behind the car is clear. */
-  restart(g: Moment) { this.parts.get('rain')?.restart?.(g.weather.rain, g.car.speed); this.parts.get('fx')?.reset?.(); }
+  restart(g: Moment, warm = true) { this.parts.get('rain')?.restart?.(g.weather.rain, g.car.speed, warm); this.parts.get('fx')?.reset?.(); }
   get wiperPhase(): number | undefined { return this.parts.get('rain')?.wiperPhase; }
   /** Everything that was sent to the graphics card is done. */
   done() { return this.gpu.queue.onSubmittedWorkDone(); }

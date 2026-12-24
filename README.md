@@ -4,6 +4,8 @@
 
 Adapted by ZHBALEX from upstream 331b87d. This independent edition adds touch steering and pedals, a mobile graphics budget and device-local scores. The original stage, car, artwork and sound retain their original credits and licences. Code is MIT and assets are CC BY 4.0 except where otherwise specified. The upstream notes below describe the desktop release.
 
+[Stage streaming](docs/agent-loop/PROJECT.md#stage-streaming-and-windscreen-startup) is on by default. The game keeps the distant forest and terrain in view, loads nearby details ahead of the car and recycles sectors behind it. [Compare four views](https://zhbalex.github.io/rallybench-touch/compare/?stream=1). If the browser stalls at Rain, [start without dynamic windscreen effects](https://zhbalex.github.io/rallybench-touch/?no=rain).
+
 On a compatible WebGPU device, open in landscape. The mobile frame limit starts at 60 FPS. In Settings, choose Auto to follow the display or 30 FPS to save power. Phones and tablets automatically use the smaller asset set. [Fast download on desktop](https://zhbalex.github.io/rallybench-touch/?fast=1) selects the same set with normal desktop controls and display settings. The standard desktop link keeps the full textures and geometry. [Check four matched frames](https://zhbalex.github.io/rallybench-touch/compare/?load=1) or [see the loading measurements](docs/agent-loop/PROJECT.md#first-load-and-asset-reuse). Slide with your left thumb, press the accelerator with your right and hold the brake to reverse. The P symbol is the handbrake. Upper buttons recover, switch camera or pause. Use ?touch=1 to show the touch controls on desktop. Hardware limits still apply. No game data is sent to the upstream scoreboard.
 
 ---

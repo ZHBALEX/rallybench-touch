@@ -47,6 +47,11 @@
 .ui[data-input=pad] .hint .pads { display: inline-flex; }
 
 /* ---------------------------------------------------------------- loading */
+.load-recovery { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 5;
+  display: grid; gap: 12px; padding: 20px; width: min(88%,390px); box-sizing: border-box;
+  background: var(--dark); color: var(--bone); font-size: 17px; border-radius: 6px; pointer-events: auto; }
+.load-recovery a { display: block; text-align: center; padding: 13px 8px; color: var(--ink);
+  background: var(--sign); text-decoration: none; border-radius: 3px; }
 .load { position: absolute; inset: 0; background: var(--dark); transition: opacity .7s; }
 .load.gone { opacity: 0; }
 /* the car in the picture sits between the two arms of the stage; below it the picture sinks into the dark */

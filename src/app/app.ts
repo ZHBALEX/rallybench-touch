@@ -21,6 +21,7 @@ import { Loading, nextFrame } from './loading';
 import { builtIn, onWindows } from './machine';
 import { Pace, PRESETS, shares } from './pace';
 import type { Params } from './params';
+import { LoadRecovery } from './load-recovery';
 import { Robot } from './robot';
 import { Scene } from './scene';
 import { Sound } from './sound';
@@ -54,26 +55,48 @@ export class App {
 
   // ---------------------------------------------------------------- start
   async start() {
-    try { await this.load(); this.begin(); setTimeout(() => this.files.tidy(), 3000); } catch (e) { this.fail(e); }
+    const recovery = this.ui ? new LoadRecovery() : undefined;
+    try {
+      await this.load(recovery);
+      this.begin();
+      setTimeout(() => this.files.tidy(), 3000);
+    } catch (e) { this.fail(e); }
+    finally { recovery?.stop(); }
   }
   private fail(e: unknown) {
     console.error(e); window.__fail = e instanceof Unsupported ? e.message : e instanceof Error ? e.stack || e.message : String(e); this.stop();
     if (e instanceof Unsupported) this.ui?.unsupported(e.message); else this.ui?.fatal('The game could not be started', /^Error: \d{3} /.test(String(e)) ? 'A part of the game did not arrive. Check the connection and load the page again.' : String(e instanceof Error ? e.message : e));
   }
   private lost(reason: string) { if (this.dead) return; window.__fail = 'device lost: ' + reason; this.stop(); this.ui?.deviceLost(reason); }
-  private stop() { this.dead = true; cancelAnimationFrame(this.raf); this.sound.hide(true); }
+  private stop() { this.dead = true; this.files.route?.dispose(); cancelAnimationFrame(this.raf); this.sound.hide(true); }
 
-  private async load() {
-    const p = this.p, loading = new Loading((x, step, detail) => this.ui?.loading(x, step, detail), () => this.files.note, () => this.files.online); this.times = loading.times; if (!navigator.gpu) throw new Unsupported('This browser has no WebGPU.'); const gpu = this.gpu = await initGpu(r => this.lost(r)), loader = this.files; loader.onProgress = loading.arrived; await loader.init(p.audio);
+  private async load(recovery?: LoadRecovery) {
+    const p = this.p, loading = new Loading((x, step, detail) => {
+      this.ui?.loading(x, step, detail);
+      recovery?.progress(x, step);
+    }, () => this.files.note, () => this.files.online);
+    this.times = loading.times;
+    if (!navigator.gpu) throw new Unsupported('This browser has no WebGPU.');
+    const gpu = this.gpu = await initGpu(r => this.lost(r)), loader = this.files;
+    loader.onProgress = loading.arrived;
+    const query = new URLSearchParams(location.search);
+    const stream = p.film === null && query.get('stream') !== '0' &&
+      (query.get('stream') === '1' || (!query.has('test') && !p.step && !p.keys && p.s === null));
+    await loader.init(p.audio, stream ? p.s ?? 0 : undefined, p.no.includes('rain'));
     const track = this.track = await loading.run('Stage', 2, async () => { const [a, b] = await Promise.all([loader.pack('stage/track.pack'), loader.pack('stage/run.pack')]), [x, y, z] = await Promise.all([a.get('x'), a.get('y'), a.get('z')]); this.ui?.setTrack(x, y, z, a.meta.length); return Track.from(a, b); }); if (this.ui) this.ui.board = () => fingerprint(track);
     // Keep full checks for diagnostic runs. The regular self-driving tour
     // sets p.test too, but has no scripted step, starting point or test flag.
     const tour = p.auto && p.film === null && p.s === null && p.step === null && !p.keys && !new URLSearchParams(location.search).has('test');
-    const quickBoot = mobileRender() && !import.meta.env.DEV && !p.no.length && (!p.test || tour);
+    const quickBoot = mobileRender() && !import.meta.env.DEV && p.no.every(x => x === 'rain') && (!p.test || tour);
     const S = this.scene = new Scene(gpu, this.canvas, track, p, { w: p.w, h: p.h }, quickBoot); if (p.car) S.R.car.car.folder = p.car; this.stats = new Stats(S.R, this.pace); this.hooks();
     await Promise.all([S.load(loader, loading, p.no), p.audio ? loading.tryRun('Sound', 1, () => this.sound.load(loader)) : null]);
+    if (loader.route) await loading.run('Road', 1, () => loader.route!.prime(gpu.queue));
     if (p.film !== null) { this.film = new FilmMoment(track, p.shot); await this.settleSize(); return; }
-    this.game = new Game(track, null, this.settings); this.game.counts = !p.test; if (p.cam) this.game.camera = this.game.menuCamera = p.cam; await loading.run('Shaders', 2, () => this.warmUp(x => loading.part('Shaders', x))); this.use(this.settings); loader.release();
+    this.game = new Game(track, null, this.settings);
+    // The menu used to sit 388 m into the stage. Keep its camera relative
+    // to the car but on the starting section, which is already detailed.
+    if (loader.route) this.game.menuPosition = 42;
+    this.game.counts = !p.test; if (p.cam) this.game.camera = this.game.menuCamera = p.cam; await loading.run('Shaders', 2, () => this.warmUp(x => loading.part('Shaders', x))); this.use(this.settings); loader.release();
   }
 
   /** Compile camera and weather paths before the first visible frame. */
@@ -113,7 +136,7 @@ export class App {
   /** Measure all three sizes on the current GPU. On mobile the preset is
    * already chosen, but the resolution controller still needs the cost split. */
   private async calibrate(tell: () => void) {
-    const P = this.pace, G = this.game!, S = this.scene, T = S.R.timer, st = this.settings, lo = .6; if (P.fixed !== null) return; G.restart(); G.camera = 'cockpit'; S.restart(G);
+    const P = this.pace, G = this.game!, S = this.scene, T = S.R.timer, st = this.settings, lo = .6; if (P.fixed !== null) return; G.restart(); G.camera = 'cockpit'; S.restart(G, !S.quickBoot);
     // the quarter of the quickest pictures: other programs can only make them slower
     const time = async (size: number, scale: number) => {
       tell();
@@ -171,6 +194,7 @@ export class App {
   private drawGame(now: number) {
     const G = this.game!, S = this.scene, p = this.p, t0 = performance.now(), real = this.last ? now - this.last : 1000 / 60; this.last = now; const dt = p.step ? 1 / p.step : Math.min(this.pace.smooth(real), 100) / 1000; this.since += dt; this.robot?.update(this.since);
     G.input.enabled = !this.ui?.modal; const hudKey = G.input.actions; G.update(dt); if (hudKey.has('hud')) this.toggleHud(); const h: HudState = G.hud; if (h.phase !== this.phase) this.enter(h.phase); this.ui?.update(h, G.playRate); if (p.audio) this.sound.update(G, h, dt, G.flow === 0, S.wiperPhase); this.mouse(dt);
+    this.files.route?.update(h.phase === 'menu' ? 0 : G.car.s, G.car.speed, now);
     const sized = S.fit(this.settings.maxPixels, this.pace.size, this.pace.scale, now); if (sized) this.settle = SETTLE;
     // in the pause the picture stays as it is; it is drawn again only when something has changed
     const paused = h.phase === 'pause'; if (paused && this.settle <= 0) { this.lastDraw = 0; if (p.stats) this.stats.show(now); return; } if (paused) this.settle--; const step = paused ? 0 : dt * G.flow; this.time += step; S.frame.flow = G.flow;

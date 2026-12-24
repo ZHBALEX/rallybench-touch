@@ -1,8 +1,8 @@
 // Which plants and trees are in the picture, and with which level of detail. One dispatch per range of instances and view.
-struct Inst { x: f32, y: f32, z: f32, w: u32 }
+// Inst and plantId are supplied by the placement layout in scatter.ts.
 struct Variant { lo: vec3f, radius: f32, size: vec3f, height: f32, until: vec4f, first: vec4u, count: vec4u, misc: vec4f, tint0: vec3f, thin: f32, tint1: vec3f, pad: f32, bright: vec2f, first4: u32, count4: u32 }  // misc: class, largest distance, impostor or -1, step of the tilt
 struct Part { zlo: f32, zhi: f32, base: u32, cap: u32 }
-struct Range { first: u32, count: u32, lodMin: u32, lodMax: u32, maxDist: f32, minSize: f32, useMask: f32, small: u32 }                 // small: coarsest level allowed to be the finest for plants without impostor
+struct Range { first: u32, count: u32, lodMin: u32, lodMax: u32, maxDist: f32, minSize: f32, useMask: f32, small: u32, fade: f32 }                 // small: coarsest level allowed to be the finest for plants without impostor
 @group(1) @binding(0) var<storage, read> inst: array<Inst>;
 @group(1) @binding(1) var<storage, read> variants: array<Variant>;
 @group(1) @binding(2) var<storage, read> parts: array<Part>;
@@ -26,7 +26,9 @@ fn in_window(rel: vec3f, r: f32) -> bool {
 
 @compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) g: vec3u) {
   if (g.x >= R.count) { return; }
-  let id = R.first + g.x; let I = inst[id]; let vi = I.w >> 24u; let v = variants[vi]; let scale = f32((I.w >> 8u) & 255u) * .01;
+  let index = R.first + g.x; let I = inst[index]; let id = plantId(I, index);
+  if (R.fade < 1.0 && hash1(id * 7u + 5u) > R.fade) { return; }
+  let vi = I.w >> 24u; let v = variants[vi]; let scale = f32((I.w >> 8u) & 255u) * .01;
   let foot = vec3f(I.x, I.y, I.z) - V.cam; let rad = v.radius * scale; let mid = foot + vec3f(0, 0, (v.lo.z + v.size.z * .5) * scale); let dist = length(mid);
   if (dist - rad > min(R.maxDist, v.misc.y) || rad < R.minSize * dist) { return; }
   if (!in_view(mid, rad)) { return; }
@@ -43,7 +45,7 @@ fn in_window(rel: vec3f, r: f32) -> bool {
       let h = (p.zhi - p.zlo) * .5 * scale; let c = foot + vec3f(0, 0, (p.zhi + p.zlo) * .5 * scale); let r = length(vec2f(h, min(rad, v.size.x * .5 * scale)));
       if (!in_view(c, r)) { continue; } if (masked && !in_window(c, r)) { continue; }
     }
-    let at = atomicAdd(&args[(first + k) * 5u + 1u], 1u); if (at < p.cap) { list[p.base + at] = id; }
+    let at = atomicAdd(&args[(first + k) * 5u + 1u], 1u); if (at < p.cap) { list[p.base + at] = index; }
   }
 }
 

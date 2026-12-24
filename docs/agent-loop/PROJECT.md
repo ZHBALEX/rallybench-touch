@@ -66,3 +66,43 @@ Resource Timing covers paths under `/assets/` including the manifest and still, 
 [Four matched captures](https://zhbalex.github.io/rallybench-touch/compare/?load=1) use the route and frame numbers in the preceding table. The track positions and visible vegetation triangle counts matched exactly. Mean absolute RGB differences measured on the 844 × 390 JPEG captures range from 0.55 to 1.47 on a 0–255 scale. These are screen comparisons, not a guarantee of identical pixels.
 
 Run `pnpm run build`, `node --test test/touch.test.mjs test/startup.mjs test/compact-packs.mjs`, `node test/mobile-pack.mjs` and `node test/mobile-textures.mjs`. The latter two inspect the production output. The loader test verifies the two delivery plans and bounded requests with a simulated cache-free mobile load.
+
+## Stage streaming and windscreen startup
+
+[Play with streaming](https://zhbalex.github.io/rallybench-touch/?stream=1) · [Compare matched frames](https://zhbalex.github.io/rallybench-touch/compare/?stream=1) · [Recovery without windscreen effects](https://zhbalex.github.io/rallybench-touch/?no=rain)
+
+Normal gameplay streams by default. The menu now sits at 42 m so that the same two detailed sectors cover it and the start. A low-detail surface, distant terrain, water and 36,165 larger placements remain available across the stage. The physics and collision tables remain complete and independent of network timing. The detail window spans ten possible sectors of 160 m each, with the last extending to the end of the runout. Its leading distance is 290 m plus six seconds of current speed, capped at 585 m. The trailing distance is 275 m with a 60 m retention margin. The window reverses with movement along the road.
+
+A worker decodes the next pair of packs. In play, uploads are sliced into at most 1 MiB per animation frame. Each layer publishes a page after its uploads finish. Old terrain buffers are destroyed and old forest slots return to a seven-slot reusable pool. Downloaded bytes may remain in browser Cache Storage. When connectivity falls behind, a continuous base remains visible. Late ground cover fades in over 550 ms. The full preloaded renderer is available with `?stream=0`. Use `?stream=1` to include the streamer in scripted driving tests.
+
+### Observations
+
+Desktop Edge on the same WebGPU machine, mobile profiles emulated. Devices under test were 844 × 390 CSS pixels at DPR 2 with BC compression and 1024 × 768 at DPR 2 with BC texture compression disabled. A physical Safari device is still needed to confirm behavior on the tablet that reported the stall.
+
+| Mobile measurement | Previous | Streaming |
+|---|---:|---:|
+| Initial road, terrain and placements | 24.44 MB | 8.07 MB |
+| Planned assets to first menu | 106.77 MB | 90.40 MB |
+| First menu at 50 Mbps and 25 ms latency | 21.94 s | 19.51 s |
+| Second menu | 7.39 s | 7.21 s |
+| GPU queue submissions to first menu | 933 | 277 |
+| Full-stage asset plan with damage | 111.93 MB | 114.07 MB |
+
+The extra 2.14 MB across a complete drive comes from permanent distant geometry and independently encoded sectors. The time and GPU counts are single runs. Initial load is still dominated by shared vehicle, texture and lighting work.
+
+Run the built site with `?auto=1&cam=chase&stream=1`. The tests sampled each presented game frame from the start through 1499 m at about 120 km/h peak, applying downstream limits and 45 ms latency after startup. Read `window.__app.files.route.stats` for ready sectors, current request, releases and failures. Both runs loaded all ten sectors, held at most six together and retired seven by the finish. No missing detail sector came within 190 m of the car. The checks use along-track distance. They exclude startup and cannot predict frame times on other GPUs.
+
+| Touch profile | Mid-drive throttle | Frames sampled | p99 interval during loads | Longest during loads |
+|---|---:|---:|---:|---:|
+| Phone | 6 Mbps | 3391 | 17.2 ms | 17.8 ms |
+| Tablet | 12 Mbps | 3391 | 17.1 ms | 17.4 ms |
+
+The four matched views use identical fixed-step camera settings as the previous captures. With and without streaming, geometry counts match for all four frames. The tests additionally verify 5,177,966 triangles at all detail levels and 695,696 placements including mirror ends.
+
+### Rain recovery
+
+The loading label alone does not establish the exact cause of a stall. The hidden mobile probe used to pre-roll 225 batches of rain and calibration redundantly reset the drops. Mobile production now skips both redundant passes. Real seven-second rain pre-roll preserves the simulation steps and uses 44 submissions instead of 175. Wiper mipmaps use the shared GPU texture upload path.
+
+A test left the rain insert pipeline promise unresolved. The 10-second deadline cancelled the optional setup, and the menu and driving controls worked without dynamic windscreen effects. In a second test a WebGPU error scope never returned. A separate link appeared after the loading stall and restarted with `?no=rain`. Normal runs kept rain enabled. This protects asynchronous startup. A frozen browser process cannot run a JavaScript watchdog.
+
+Run `pnpm run build`, `node --test test/startup.mjs test/route-stream.mjs test/rain-startup.mjs test/touch.test.mjs test/compact-packs.mjs`, `node test/stream-ground.mjs dist/assets` and `node test/stream-forest.mjs dist/assets`. The controller tests exercise a synthetic forward and reverse traversal at 64 m/s, a restart during download and an interrupted upload.

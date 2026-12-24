@@ -9,6 +9,7 @@ import { GLASS_WGSL } from '../rain/glass';
 import { carOfPlane, normalOfPlane, planeOfCar } from '../rain/surface';
 import { Rain, type GlassView, type RainInput } from '../rain/rain';
 import { WiperView } from '../rain/wiper_view';
+import { RainStartup } from '../rain/startup';
 import { HDR, MOVE, depthState } from './layouts';
 import type { FrameInput } from './parts';
 import type { Renderer } from './renderer';
@@ -37,13 +38,31 @@ export class Windscreen {
   private trial = 4; private practice = false; private broken = false;
   constructor(private R: Renderer) {}
 
-  async load(loader: Loader) {
-    const R = this.R, d = R.gpu.device, U = GPUBufferUsage; [this.rain, this.wiper] = await Promise.all([Rain.create(d, loader), WiperView.create(d, loader)]); const pane = this.wiper.pane;
+  async load(loader: Loader, startup = new RainStartup()) {
+    const R = this.R, d = R.gpu.device, U = GPUBufferUsage;
+    [this.rain, this.wiper] = await Promise.all([
+      Rain.create(d, loader, {}, startup), WiperView.create(d, loader, startup, R.textures),
+    ]);
+    startup.check();
+    const pane = this.wiper.pane;
     const m = shader(d, `${SHARED}\n${common}\nconst BEND_LO = vec2f(${list([BEND[2], BEND[3]])}); const BEND_STEP = vec2f(${list([BEND[4], BEND[5]])}); const PANE_LO = vec3f(${list(pane.lo)}); const PANE_SIZE = vec3f(${list(pane.size)});\n${GLASS_WGSL}\n${cracksCode}\n${code}`, 'windscreen'), cracks = d.createBindGroupLayout({ label: 'cracks', entries: [{ binding: 0, visibility: 3, buffer: {} }, { binding: 1, visibility: 2, texture: { viewDimension: '2d-array' } }] });
     const whole = [R.frameLayout, R.car.car.layout, this.rain.layout], over: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } }, mesh: GPUVertexBufferLayout = { arrayStride: 20, attributes: [{ shaderLocation: 0, offset: 0, format: 'unorm16x4' }, { shaderLocation: 3, offset: 16, format: 'unorm16x2' }] }, strip: GPUVertexBufferLayout = { arrayStride: PIECE * 4, stepMode: 'instance', attributes: [0, 1, 2].map(k => ({ shaderLocation: k, offset: k * 16, format: 'float32x4' })) };
     const pipe = (vertex: string, fragment: string, side: Side, broken: boolean, line = false) => d.createRenderPipelineAsync({ label: `windscreen ${fragment}`, layout: d.createPipelineLayout({ bindGroupLayouts: broken ? [...whole, cracks] : whole }), vertex: { module: m, entryPoint: vertex, buffers: [line ? strip : mesh] }, fragment: { module: m, entryPoint: fragment, targets: side === 'shell' ? [{ format: HDR, blend: over }] : [{ format: HDR, ...(line ? { blend: over } : {}) }, { format: MOVE, writeMask: 0 }] }, primitive: { cullMode: 'none', topology: line ? 'triangle-strip' : 'triangle-list' }, depthStencil: depthState(false) });
     const crumbs = (side: Side) => d.createRenderPipelineAsync({ label: `windscreen crumbs ${side}`, layout: d.createPipelineLayout({ bindGroupLayouts: [...whole, cracks] }), vertex: { module: m, entryPoint: 'crumb_vertex' }, fragment: { module: m, entryPoint: side === 'pane' ? 'crumb_fragment' : 'crumb_shell_fragment', targets: side === 'pane' ? [{ format: HDR }, { format: MOVE }] : [{ format: HDR }] }, primitive: { cullMode: 'none' }, depthStencil: depthState() });
-    const [a, b, c, e, f, g, h, k] = await Promise.all([pipe('pane_vertex', 'pane_fragment', 'pane', false), pipe('shell_vertex', 'shell_fragment', 'shell', false), pipe('pane_broken_vertex', 'pane_broken', 'pane', true), pipe('shell_broken_vertex', 'shell_broken', 'shell', true), pipe('crack_vertex', 'crack_fragment', 'pane', true, true), pipe('crack_shell_vertex', 'crack_shell_fragment', 'shell', true, true), crumbs('pane'), crumbs('shell')]); this.pipes = { pane: a, shell: b, pane_broken: c, shell_broken: e, pane_crack: f, shell_crack: g, pane_crumb: h, shell_crumb: k };
+    const [a, b, c, e, f, g, h, k] = await startup.pipelines([
+      () => pipe('pane_vertex', 'pane_fragment', 'pane', false),
+      () => pipe('shell_vertex', 'shell_fragment', 'shell', false),
+      () => pipe('pane_broken_vertex', 'pane_broken', 'pane', true),
+      () => pipe('shell_broken_vertex', 'shell_broken', 'shell', true),
+      () => pipe('crack_vertex', 'crack_fragment', 'pane', true, true),
+      () => pipe('crack_shell_vertex', 'crack_shell_fragment', 'shell', true, true),
+      () => crumbs('pane'), () => crumbs('shell'),
+    ]);
+    startup.check();
+    this.pipes = { pane: a, shell: b, pane_broken: c, shell_broken: e, pane_crack: f, shell_crack: g, pane_crumb: h, shell_crumb: k };
+    startup.onCancel(() => {
+      this.pieces?.destroy(); this.panes?.destroy(); this.stars?.destroy(); this.tiles?.destroy();
+    });
     this.pieces = d.createBuffer({ label: 'cracks', size: PIECES * PIECE * 4, usage: U.VERTEX | U.COPY_DST }); this.panes = d.createBuffer({ label: 'panes', size: this.paneData.byteLength, usage: U.UNIFORM | U.COPY_DST }); this.stars = d.createBuffer({ label: 'stars', size: this.starData.byteLength, usage: U.UNIFORM | U.COPY_DST }); this.tiles = d.createTexture({ label: 'tiles between the cracks', size: [TILES, TILES, STARS], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.group = d.createBindGroup({ label: 'cracks', layout: cracks, entries: [{ binding: 0, resource: { buffer: this.stars } }, { binding: 1, resource: this.tiles.createView({ dimension: '2d-array' }) }] });
     const dry = new Web(); for (const seed of [.2, .7]) { dry.add({ x: 0, y: 0, z: 1.1, force: 1, seed }, seed < .5); dry.tiles(dry.stars.length - 1); }       // practice behind the loading screen: so the first crack of a run does not hold up the picture
@@ -51,7 +70,7 @@ export class Windscreen {
   }
 
   /** New run: the glass is wet as if the car had stood or driven in this rain for a while. */
-  restart(rain: number, speed = 0) { this.rain.reset(); if (rain > .01) this.rain.warm(7, { rain, speed, ax: 0, ay: 0, az: 0 }); }
+  restart(rain: number, speed = 0, warm = true) { this.rain.reset(7, warm); if (warm && rain > .01) this.rain.warm(7, { rain, speed, ax: 0, ay: 0, az: 0 }); }
   /** 0 … 1, see src/rain/wiper.ts: for the sound */
   get wiperPhase() { return this.rain.wiper.phase; }
 

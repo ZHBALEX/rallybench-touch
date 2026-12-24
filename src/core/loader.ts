@@ -1,4 +1,5 @@
 /** Downloads with one common progress and a lasting cache, so that the second visit starts fast. */
+import type { RouteStream } from './route-stream.ts';
 import { fetchBytes, parsePack, Pack } from './pack.ts';
 
 export interface FileInfo { path: string; bytes: number; hash?: string }
@@ -6,6 +7,7 @@ export interface FileInfo { path: string; bytes: number; hash?: string }
 export class Loader {
   private loaded = new Map<string, number>(); private sizes = new Map<string, number>(); private running = new Map<string, Promise<Uint8Array>>(); private cache: Cache | null = null; private hashes = new Map<string, string>();
   onProgress: (part: number, file: string) => void = () => {};
+  route?: RouteStream;
   readonly base: string;
   constructor(base = 'assets/') { this.base = base; }
 

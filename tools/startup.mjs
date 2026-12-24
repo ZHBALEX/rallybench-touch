@@ -8,7 +8,9 @@ const manifest = JSON.parse(readFileSync(join(root, 'manifest.json')));
 const index = new Map(manifest.files.map(q => [q.path, q]));
 // Clients with a cached copy of the old JS prefetch everything listed in
 // manifest.json. Keep their file list intact across the release.
-manifest.files = manifest.files.filter(({path}) => !/^(mobile|shared)\//.test(path));
+const stream = manifest.files.filter(q => q.path.startsWith('stage/stream/'));
+if (stream.length !== 22) throw Error('Incomplete stream build');
+manifest.files = manifest.files.filter(({path}) => !/^(mobile|shared|stage\/stream)\//.test(path));
 writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest));
 mkdirSync(join(root,'bundles'), { recursive: true });
 
@@ -48,5 +50,5 @@ function plan(mobile) {
 }
 
 writeFileSync(join(root, 'boot.json'), JSON.stringify({
-  part: manifest.part, mobile: plan(true), desktop: plan(false)
+  part: manifest.part, mobile: plan(true), desktop: plan(false), stream
 }));

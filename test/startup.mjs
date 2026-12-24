@@ -74,3 +74,36 @@ test('mobile loader shares material bytes and cabin data, limits concurrency and
   assert.equal(requests.get('car/hurt.pack'), 1);
   assert.ok([...requests.values()].every(n => n === 1));
 });
+
+test('streamed start fetches two sectors and no full-stage alternatives', async t => {
+  const original = { fetch: globalThis.fetch, location: globalThis.location };
+  t.after(() => Object.assign(globalThis, original));
+  globalThis.location = new URL('https://example.test/?touch=1');
+  const paths = new Set();
+  globalThis.fetch = async url => {
+    const path = new URL(url, location.href).pathname.slice('/assets/'.length);
+    paths.add(path);
+    return new Response(read(path));
+  };
+  const { Files } = await import('../src/app/files.ts');
+  const loader = new Files();
+  await loader.init(true, 0);
+  assert.equal(plan.stream.length, 22);
+  const always = plan.mobile.filter(q => !late.test(names(q)[0]) && !/^stage\/(scatter|road|land)\.pack$/.test(names(q)[0]));
+  const start = plan.stream.filter(q => /-(base|0|1)\.pack$/.test(q.path));
+  assert.equal(start.length, 6);
+  await Promise.all([...always, ...start].flatMap(names).map(path => loader.bytes(path)));
+  assert.equal(loader.network, loader.total);
+  assert.ok(loader.total < 91e6);
+  assert.deepEqual(paths, new Set(['boot.json', ...[...always,...start].map(q=>q.path)]));
+  loader.release();
+  const initial = loader.total;
+  for (const q of plan.stream) {
+    if (start.includes(q)) continue;
+    const bytes = await loader.bytes(q.path);
+    assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0,12), q.hash);
+  }
+  assert.equal(loader.total, initial);
+  assert.ok(loader.network > initial);
+  loader.route.dispose();
+});

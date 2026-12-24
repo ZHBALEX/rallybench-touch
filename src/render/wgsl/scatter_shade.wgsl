@@ -64,7 +64,7 @@ struct SolidOut { @builtin(position) pos: vec4f, @location(0) rel: vec3f, @locat
 
 struct ImpOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) rect: vec4f, @location(2) @interpolate(flat) views: vec3f, @location(3) @interpolate(flat) misc: vec4f, @location(4) e: vec3f, @location(5) g: vec4f, @location(6) rel: vec3f, @location(7) @interpolate(flat) tone: vec3f }
 @vertex fn imp_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) at: u32) -> ImpOut {
-  let id = list[at]; let I = inst[id]; let T = variants[I.w >> 24u]; let m = imps[u32(T.misc.z)]; let scale = f32((I.w >> 8u) & 255u) * .01; let yaw = f32(I.w & 255u) * (2 * PI / 256); let foot = vec3f(I.x, I.y, I.z) - V.cam;
+  let index = list[at]; let I = inst[index]; let id = plantId(I, index); let T = variants[I.w >> 24u]; let m = imps[u32(T.misc.z)]; let scale = f32((I.w >> 8u) & 255u) * .01; let yaw = f32(I.w & 255u) * (2 * PI / 256); let foot = vec3f(I.x, I.y, I.z) - V.cam;
   let q = vec2f(f32((0x1Au >> vi) & 1u), f32((0x34u >> vi) & 1u));         // 0 0, 1 0, 0 1, 1 0, 1 1, 0 1 -> two triangles
   let c = vec2f(q.x * 2 - 1, q.y); let to = normalize(vec2f(-foot.x, -foot.y)); let right = vec2f(-to.y, to.x);   // towards the camera, and to the right as seen from there
   let half = max(m.size.x, m.size.y) * .5 * scale; let h = m.lo.z + m.size.z * c.y;
@@ -72,7 +72,7 @@ struct ImpOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location
   var o: ImpOut; o.pos = V.viewProj * vec4f(p + vec3f(to * half * .25, 0), 1); o.uv = vec2f(c.x * .5 + .5, 1 - c.y); o.rel = p; o.tone = vary(id, T) * shot_tone(select(.5, 1, T.height < 1.3)); o.rect = m.rect;
   // direction from the tree to the camera in the space of the tree, as an index of the eight pictures
   let az = atan2(to.y, to.x) - yaw; let k = fract((az - m.azimuth0) / (2 * PI) + 2) * 8; o.views = vec3f(floor(k), fract(k), m.page); o.misc = vec4f(half, right, 0);
-  let sd = instSD[id]; let s = soft_fetch(vec2f(f32(i32(sd << 16u) >> 16u) / 20, f32(i32(sd) >> 16u) / 200), max(h * scale, .3)); o.e = s.e * select(1.0, 1.25, T.height < 5.5) * (1 + vec3f(s.tint.x, 0, s.tint.y) * .3); o.g = s.g; return o;
+  let sd = instSD[index]; let s = soft_fetch(vec2f(f32(i32(sd << 16u) >> 16u) / 20, f32(i32(sd) >> 16u) / 200), max(h * scale, .3)); o.e = s.e * select(1.0, 1.25, T.height < 5.5) * (1 + vec3f(s.tint.x, 0, s.tint.y) * .3); o.g = s.g; return o;
 }
 struct ImpHit { uv: vec2f, page: u32 }
 fn imp_pick(i: ImpOut) -> ImpHit {                                          // one of the two nearest pictures, mixed by noise over the pixels

@@ -1,6 +1,7 @@
 /** A render path identifies content. A transfer identifies the bytes that
  * supply it. Many paths may share one transfer (material layers), and the
  * same path may use different transfers on mobile and desktop. */
+import { RouteStream } from '../core/route-stream.ts';
 import { Loader } from '../core/loader.ts';
 import { compactAssets } from '../core/texture-budget.ts';
 
@@ -8,7 +9,7 @@ interface Item {
   path: string; bytes: number; hash: string; parts?: number;
   name?: string; members?: Record<string, [offset: number, length: number]>;
 }
-interface Plan { part: number; mobile: Item[]; desktop: Item[] }
+interface Plan { part: number; mobile: Item[]; desktop: Item[]; stream?: Item[] }
 interface List { part: number; files: Item[] }
 
 const STORE = 'rallybench-touch';
@@ -18,7 +19,20 @@ const names = (q: Item) => q.members ? Object.keys(q.members) : [q.name ?? q.pat
 const nameOf = (q: Item) => names(q)[0];
 const rank = (q: Item) => ORDER.findIndex(r => r.test(nameOf(q)));
 const late = (name: string) => /^car\/(hurt\.|under[_.]|scratch\.)/.test(name);
+const fullStage = /^stage\/(road|land|scatter)\.pack$/;
+const detail = /^stage\/stream\/(?:ground|forest)-(\d+)\.pack$/;
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+// Some mobile storage backends stop resolving a lookup while reclaiming
+// space. Falling back to HTTP is preferable to blocking the loading screen.
+async function bounded<T>(result: Promise<T>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([result, new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 
 export class Files extends Loader {
   get unused() { return [...this.byPath.keys()].filter(k => !this.asked.has(k)); }
@@ -41,19 +55,26 @@ export class Files extends Loader {
   private progressAt = 0;
 
   private async read<T>(file: string): Promise<T | undefined> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
     try {
-      const r = await fetch(this.base + file, { cache: 'no-cache' });
+      const r = await fetch(this.base + file, { cache: 'no-cache', signal: controller.signal });
       if (r.ok) return await r.json() as T;
     } catch { /* dev server, or try the previous release's manifest */ }
+    finally { clearTimeout(timer); }
     return undefined;
   }
-  override async init(sound = true) {
+  override async init(sound = true, start?: number, noRain = false) {
     const compact = compactAssets();
     const plan = await this.read<Plan>('boot.json');
     if (plan?.desktop && plan.mobile) {
       this.part = plan.part;
       this.items = compact ? plan.mobile : plan.desktop;
-      this.valid = [...plan.desktop, ...plan.mobile];
+      this.valid = [...plan.desktop, ...plan.mobile, ...(plan.stream ?? [])];
+      if (start !== undefined && plan.stream?.length === 22) {
+        this.route = new RouteStream(path => this.bytes(path), start);
+        this.items = [...this.items, ...plan.stream];
+      }
     } else {
       const old = await this.read<List>('manifest.json');
       if (!old?.files) return;
@@ -66,6 +87,13 @@ export class Files extends Loader {
     for (const q of this.items) {
       for (const name of names(q)) this.byPath.set(name, q);
       const name = nameOf(q);
+      if (noRain && name.startsWith('rain/')) continue;
+      if (this.route) {
+        // Retain full-pack aliases for a degraded network or a missing base.
+        // Later sectors are demand-loaded and never part of menu progress.
+        const match = detail.exec(name);
+        if (fullStage.test(name) || (match && !this.route.initial.includes(Number(match[1])))) continue;
+      }
       // Damage starts from App.begin, after the menu. Never prefetch its
       // buffers just to discard them in release() and read them all again.
       if (late(name) || (!sound && name.startsWith('audio/'))) continue;
@@ -73,7 +101,7 @@ export class Files extends Loader {
       this.queue.push(q);
     }
     this.queue.sort((a,b) => rank(a) - rank(b));
-    await this.open();
+    await bounded(this.open(), 2200);
     this.pump();
   }
   override get total() { return this.all; }
@@ -147,18 +175,56 @@ export class Files extends Loader {
         this.onProgress(this.sum / this.all, nameOf(q));
       }
     };
-    if (this.store) try { const r = await this.store.match(this.key(q)); if (r) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length === q.bytes) { this.stored += b.length; tell(b.length); return b; } } } catch { /* then from the network */ }
+    if (this.store) try {
+      const hit = await bounded(this.store.match(this.key(q)).then(r => r?.arrayBuffer()), 2500);
+      if (hit?.byteLength === q.bytes) {
+        this.stored += hit.byteLength;
+        tell(hit.byteLength);
+        return new Uint8Array(hit);
+      }
+    } catch { /* then from the network */ }
     this.wire = true; const out = new Uint8Array(q.bytes), n = q.parts ?? 1, got = new Array(n).fill(0), url = (i: number) => `${this.base}${q.path}${q.parts ? '.' + i : ''}?v=${q.hash}`;
     await Promise.all(got.map((_, i) => this.piece(url(i), out.subarray(i * this.part * +(n > 1), n > 1 ? Math.min((i + 1) * this.part, q.bytes) : q.bytes), k => { got[i] = k; tell(got.reduce((a, b) => a + b)); })));
     this.network += q.bytes; if (this.store && this.keep) this.store.put(this.key(q), new Response(out as BlobPart as Blob, { headers: { 'content-length': String(q.bytes) } })).catch(() => { this.keep = false; }); return out;
   }
   /** Fills `out` from an address; tries again when the connection breaks. */
   private async piece(url: string, out: Uint8Array, tell: (n: number) => void) {
-    let why: unknown; for (let k = 0; k < 4; k++) try {
-      const r = await fetch(url, { cache: k ? 'reload' : this.keep ? 'no-store' : 'default' }); if (!r.ok) throw new Error(`${r.status} ${url}`); let n = 0; const add = (b: Uint8Array) => { if (n + b.length > out.length) throw new Error(`more than ${out.length} bytes: ${url}`); out.set(b, n); n += b.length; tell(n); };
-      if (r.body) { const s = r.body.getReader(); try { for (;;) { const { done, value } = await s.read(); if (done) break; add(value); } } catch (e) { s.cancel().catch(() => {}); throw e; } } else add(new Uint8Array(await r.arrayBuffer()));
-      if (n !== out.length) throw new Error(`${n} of ${out.length} bytes: ${url}`); return;
-    } catch (e) { why = e; tell(0); if (/^Error: 4\d\d /.test(String(e))) break; await wait(500 * (k + 1)); }
+    const streaming = this.route?.started && url.includes('/stage/stream/');
+    const attempts = streaming ? 2 : 4;
+    let why: unknown;
+    for (let k = 0; k < attempts; k++) {
+      const controller = new AbortController();
+      let lastByte = performance.now();
+      const timer = setInterval(() => {
+        if (performance.now() - lastByte > (streaming ? 4000 : 15000)) controller.abort();
+      }, 1000);
+      try {
+        const r = await fetch(url, { signal: controller.signal, cache: k ? 'reload' : this.keep ? 'no-store' : 'default' });
+        if (!r.ok) throw new Error(`${r.status} ${url}`);
+        let n = 0;
+        const add = (b: Uint8Array) => {
+          if (n + b.length > out.length) throw new Error(`more than ${out.length} bytes: ${url}`);
+          lastByte = performance.now(); out.set(b, n); n += b.length; tell(n);
+        };
+        if (r.body) {
+          const s = r.body.getReader();
+          try {
+            for (;;) {
+              const { done, value } = await s.read();
+              if (done) break;
+              add(value);
+            }
+          } catch (e) { s.cancel().catch(() => {}); throw e; }
+        } else add(new Uint8Array(await r.arrayBuffer()));
+        if (n !== out.length) throw new Error(`${n} of ${out.length} bytes: ${url}`);
+        return;
+      } catch (e) {
+        why = e;
+        tell(0);
+        if (k + 1 >= attempts || /^Error: 4\d\d /.test(String(e))) break;
+        await wait(350 * (k + 1));
+      } finally { clearInterval(timer); }
+    }
     throw why;
   }
 

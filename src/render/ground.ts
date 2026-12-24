@@ -20,10 +20,20 @@ export const GROUND_CODE = [rings, trackCode, common, roadCode, landCode, waterC
 interface TexInfo { file: string; size: [number, number]; layers: number; srgb: boolean; compress?: boolean }
 interface RoadMeta { rows: number; cols: number; lods: { first: number; count: number; until: number }[] }
 interface LandMeta { bands: string[]; bandColumn: number; lodUntil: Record<string, number[]>; water: { cell: number; first: number[] } }
+interface GroundBase {
+  road: RoadMeta; land: LandMeta; baseStep: number; indexBytes: number;
+  roadSector: number[]; localRoad: number[]; landSector: number[];
+}
+interface Sector {
+  road: GPUBuffer; land: GPUBuffer; index: GPUBuffer; format: GPUIndexFormat;
+}
 /** id = number of the chunk + copy << 14 (0 = the stage, 1, 2 = its mirror image behind the start and the finish, src/world/ends.ts) */
-interface Draw { first: number; count: number; base: number; id: number }
+interface Draw { first: number; count: number; base: number; id: number; sector: number }
 /** What a view draws. The entries are used again in every picture (n = how many count), so that nothing has to be thrown away. */
-class List { all: (Draw & { dist: number })[] = []; n = 0; add(first: number, count: number, base: number, id: number, dist: number) { const q = this.all[this.n++] ??= { first, count, base, id, dist }; q.first = first; q.count = count; q.base = base; q.id = id; q.dist = dist; }
+class List { all: (Draw & { dist: number })[] = []; n = 0; add(first: number, count: number, base: number, id: number, dist: number, sector = -1) {
+    const q = this.all[this.n++] ??= { first, count, base, id, dist, sector };
+    q.first = first; q.count = count; q.base = base; q.id = id; q.dist = dist; q.sector = sector;
+  }
   /** from near to far; the order hardly changes from picture to picture */
   sort() { const a = this.all; for (let i = 1; i < this.n; i++) { const q = a[i]; let k = i - 1; while (k >= 0 && a[k].dist > q.dist) { a[k + 1] = a[k]; k--; } a[k + 1] = q; } } }
 interface Lists { road: List; land: List; water: List }
@@ -49,6 +59,8 @@ const BUFFERS: Record<Kind, GPUVertexBufferLayout> = {
 export class Ground implements WorldPart {
   readonly name = 'ground'; readonly layout: GPUBindGroupLayout; readonly module: GPUShaderModule; group!: GPUBindGroup; ready = false;
   private vb!: Record<Kind, GPUBuffer>; private ib!: Record<Kind, GPUBuffer>; private roadMeta!: RoadMeta; private landMeta!: LandMeta; private landChunks!: Float32Array; private roads: Ball[] = []; private lands: Box[] = []; private waters: Ball[] = [];
+  private base?: GroundBase;
+  private sectors: (Sector | undefined)[] = [];
   private lists = new Map<WorldView, Lists>(); private pipes = new Map<string, GPURenderPipeline>();
   /** for tests: which parts are drawn */
   show: Record<Kind, boolean> = { road: true, land: true, water: true };
@@ -61,17 +73,78 @@ export class Ground implements WorldPart {
     this.module = shader(R.gpu.device, SHARED_GROUND + '\n' + (test.text ?? GROUND_CODE) + (test.code ?? ''), 'ground');
   }
 
+  /** Only publish the sector after all three uploads have finished. Lists
+   * store sector numbers, never buffer handles, so eviction cannot leave a
+   * large buffer alive in an inactive mirror or shadow view. */
+  private async install(index: number, data: { meta: { index: number; indexBytes: number }; arrays: Record<string, Uint8Array> },
+      upload: (buffer: GPUBuffer, bytes: Uint8Array) => Promise<void>) {
+    const { rv, lv, li } = data.arrays, d = this.R.gpu.device, U = GPUBufferUsage;
+    if (data.meta.index !== index || !rv?.length || !lv?.length || !li?.length) throw Error('Invalid ground sector ' + index);
+    const buffers: GPUBuffer[] = [];
+    const put = async (bytes: Uint8Array, usage: number, label: string) => {
+      const b = d.createBuffer({ size: bytes.byteLength, usage: usage | U.COPY_DST, label: label + ' sector ' + index });
+      buffers.push(b);
+      await upload(b, bytes);
+      return b;
+    };
+    const destroy = () => { for (const b of buffers) b.destroy(); };
+    try {
+      const road = await put(rv, U.VERTEX, 'road'), land = await put(lv, U.VERTEX, 'land');
+      const ib = await put(li, U.INDEX, 'land indices');
+      const slot: Sector = { road, land, index: ib, format: data.meta.indexBytes === 2 ? 'uint16' : 'uint32' };
+      this.sectors[index] = slot;
+      // A release may arrive after a replacement with the same number.
+      return () => {
+        if (this.sectors[index] === slot) this.sectors[index] = undefined;
+        destroy();
+      };
+    } catch (error) {
+      destroy();
+      throw error;
+    }
+  }
+
+  private async meshes(loader: Loader) {
+    if (loader.route) {
+      try {
+        const base = await loader.pack<GroundBase>('stage/stream/ground-base.pack');
+        const [rv, ri, rc, lv, li, lc, wv, wi] = await Promise.all([
+          base.bytes('rv'), base.bytes('ri'), base.get<Float32Array>('rc'), base.bytes('lv'),
+          base.bytes('li'), base.get<Float32Array>('lc'), base.get<Float32Array>('wv'), base.get<Uint32Array>('wi'),
+        ]);
+        this.roadMeta = base.meta.road;
+        this.landMeta = base.meta.land;
+        this.base = base.meta;
+        loader.route.register('ground', (i, data, upload) => this.install(i, data, upload));
+        return { rv, ri, rc, lv, li, lc, wv, wi };
+      } catch (error) {
+        this.base = undefined;
+        console.warn('Ground base unavailable, loading complete stage', String(error));
+      }
+    }
+    const [road, land] = await Promise.all([loader.pack<RoadMeta>('stage/road.pack'), loader.pack<LandMeta>('stage/land.pack')]);
+    const [rv, ri, rc, lv, li, lc, wv, wi] = await Promise.all([
+      road.bytes('vb'), road.bytes('ib'), road.get<Float32Array>('chunks'), land.bytes('vb'), land.bytes('ib'),
+      land.get<Float32Array>('chunks'), land.get<Float32Array>('water_vb'), land.get<Uint32Array>('water_ib'),
+    ]);
+    this.roadMeta = road.meta;
+    this.landMeta = land.meta;
+    return { rv, ri, rc, lv, li, lc, wv, wi };
+  }
+
   async load(loader: Loader) {
-    const d = this.R.gpu.device, U = GPUBufferUsage, [road, land, tex] = await Promise.all([loader.pack<RoadMeta>('stage/road.pack'), loader.pack<LandMeta>('stage/land.pack'), loader.json<Record<string, TexInfo>>('stage/tex.json')]);
-    const [rv, ri, rc, lv, li, lc, wv, wi] = await Promise.all([road.bytes('vb'), road.bytes('ib'), road.get<Float32Array>('chunks'), land.bytes('vb'), land.bytes('ib'), land.get<Float32Array>('chunks'), land.get<Float32Array>('water_vb'), land.get<Uint32Array>('water_ib')]);
-    this.roadMeta = road.meta; this.landMeta = land.meta; this.landChunks = lc; const vertex = (a: ArrayBufferView, l: string) => bufferOf(d, a, U.VERTEX, l), index = (a: ArrayBufferView, l: string) => bufferOf(d, a, U.INDEX, l);
-    this.vb = { road: vertex(rv, 'road vertices'), land: vertex(lv, 'land vertices'), water: vertex(wv, 'ditch vertices') }; this.ib = { road: index(ri, 'road indices'), land: index(li, 'land indices'), water: index(wi, 'ditch indices') };
+    const d = this.R.gpu.device, U = GPUBufferUsage;
+    const [{ rv, ri, rc, lv, li, lc, wv, wi }, tex] = await Promise.all([this.meshes(loader), loader.json<Record<string, TexInfo>>('stage/tex.json')]);
+    this.landChunks = lc;
+    const vertex = (a: ArrayBufferView, l: string) => bufferOf(d, a, U.VERTEX, l), index = (a: ArrayBufferView, l: string) => bufferOf(d, a, U.INDEX, l);
+    this.vb = { road: vertex(rv, 'road vertices'), land: vertex(lv, 'land vertices'), water: vertex(wv, 'ditch vertices') };
+    this.ib = { road: index(ri, 'road indices'), land: index(li, 'land indices'), water: index(wi, 'ditch indices') };
     for (let i = 0; i < rc.length / 8; i++) for (const end of copies(rc[i * 8 + 3], rc[i * 8 + 4])) this.roads.push({ i, end, ...reflect(end, { x: rc[i * 8], y: rc[i * 8 + 1] }), z: rc[i * 8 + 2], r: rc[i * 8 + 5] });
     for (let i = 0; i < lc.length / 20; i++) {
       const [x0, y0, z0, x1, y1, z1] = lc.subarray(i * 20 + 4, i * 20 + 10); for (const end of copies(lc[i * 20 + 16], lc[i * 20 + 17])) { const c = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => reflect(end, { x, y })), X = c.map(p => p.x), Y = c.map(p => p.y); this.lands.push({ i, end, lo: [Math.min(...X), Math.min(...Y), z0], hi: [Math.max(...X), Math.max(...Y), z1] }); }
     }
     // a ball around every piece of ditch water
-    const first = land.meta.water.first, cell = land.meta.water.cell;
+    const first = this.landMeta.water.first, cell = this.landMeta.water.cell;
     for (let i = 0; i < first.length - 1; i++) {
       if (first[i + 1] <= first[i]) continue; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z = 0; for (let k = first[i]; k < first[i + 1]; k++) { const o = wi[k] * 6; x0 = Math.min(x0, wv[o]); x1 = Math.max(x1, wv[o]); y0 = Math.min(y0, wv[o + 1]); y1 = Math.max(y1, wv[o + 1]); z = wv[o + 2]; }
       for (const end of copies(i * cell, (i + 1) * cell)) this.waters.push({ i, end, ...reflect(end, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }), z, r: Math.hypot(x1 - x0, y1 - y0) / 2 + 1 });
@@ -102,14 +175,39 @@ export class Ground implements WorldPart {
       const m = this.roadMeta, lods = m.lods, last = lods.length - 1, step = m.rows * m.cols;
       for (let i = 0; i < this.roads.length; i++) {
         const q = this.roads[i], x = q.x - cx, y = q.y - cy, z = q.z - cz, dist = Math.max(0, Math.sqrt(x * x + y * y + z * z) - q.r); if (dist > v.far || !inView(f, x, y, z, q.r)) continue; let k = 0; while (k < last && dist * scale > lods[k].until) k++;
-        const l = lods[Math.min(last, k + coarse)]; road.add(l.first, l.count, q.i * step, idOf(q), dist); tris += l.count / 3;
+        let level = Math.min(last, k + coarse), firstVertex = q.i * step, sector = -1;
+        if (this.base) {
+          const slot = this.base.roadSector[q.i];
+          if (level < 2 && this.sectors[slot]) {
+            sector = slot;
+            firstVertex = this.base.localRoad[q.i] * step;
+          } else {
+            // Both distant LODs use the compact resident vertex table. The
+            // original locked borders also meet the detailed neighbouring tile.
+            level = Math.max(level, 2);
+            firstVertex = q.i * this.base.baseStep;
+          }
+        }
+        const l = lods[level];
+        road.add(l.first, l.count, firstVertex, idOf(q), dist, sector); tris += l.count / 3;
       }
     }
     if (this.show.land) {
       const c = this.landChunks, m = this.landMeta;
       for (let i = 0; i < this.lands.length; i++) {
         const b = this.lands[i], lo = b.lo, hi = b.hi, lx = lo[0] - cx, ly = lo[1] - cy, lz = lo[2] - cz, hx = hi[0] - cx, hy = hi[1] - cy, hz = hi[2] - cz; let out = false; for (let q = PLANES_AT; q < PLANES_AT + 20 && !out; q += 4) out = (f[q] > 0 ? hx : lx) * f[q] + (f[q + 1] > 0 ? hy : ly) * f[q + 1] + (f[q + 2] > 0 ? hz : lz) * f[q + 2] + f[q + 3] < 0; if (out) continue;
-        const x = Math.max(lx, -hx, 0), y = Math.max(ly, -hy, 0), z = Math.max(lz, -hz, 0), dist = Math.sqrt(x * x + y * y + z * z); if (dist > v.far) continue; const o = b.i * 20, u = m.lodUntil[m.bands[c[o + m.bandColumn]]], k = Math.min(2, (dist * scale > u[1] ? 2 : dist * scale > u[0] ? 1 : 0) + coarse), count = c[o + 11 + k * 2]; if (count > 0) { land.add(c[o + 10 + k * 2], count, 0, idOf(b), dist); tris += count / 3; }
+        const x = Math.max(lx, -hx, 0), y = Math.max(ly, -hy, 0), z = Math.max(lz, -hz, 0), dist = Math.sqrt(x * x + y * y + z * z); if (dist > v.far) continue; const o = b.i * 20, u = m.lodUntil[m.bands[c[o + m.bandColumn]]];
+        let k = Math.min(2, (dist * scale > u[1] ? 2 : dist * scale > u[0] ? 1 : 0) + coarse);
+        let sector = -1;
+        if (this.base && k < 2) {
+          const slot = this.base.landSector[b.i];
+          if (slot >= 0) {
+            if (this.sectors[slot]) sector = slot;
+            else k = 2;
+          }
+        }
+        const count = c[o + 11 + k * 2];
+        if (count > 0) { land.add(c[o + 10 + k * 2], count, 0, idOf(b), dist, sector); tris += count / 3; }
       }
       land.sort();
     }
@@ -119,12 +217,27 @@ export class Ground implements WorldPart {
 
   draw(pass: GPURenderPassEncoder, v: WorldView) {
     const L = this.lists.get(v); if (!this.ready || !L) return; pass.setBindGroup(1, v.around); pass.setBindGroup(2, this.group);
-    this.run(pass, v, 'road', 'uint16', L.road); this.run(pass, v, 'land', 'uint32', L.land); this.run(pass, v, 'water', 'uint32', L.water);
+    this.run(pass, v, 'road', 'uint16', L.road); this.run(pass, v, 'land', this.base?.indexBytes === 2 ? 'uint16' : 'uint32', L.land); this.run(pass, v, 'water', 'uint32', L.water);
   }
   private run(pass: GPURenderPassEncoder, v: WorldView, kind: Kind, format: GPUIndexFormat, l: List) {
-    if (!l.n) return; pass.setVertexBuffer(0, this.vb[kind]); pass.setIndexBuffer(this.ib[kind], format); const main = v.target === 'main';
+    if (!l.n) return;
+    const main = v.target === 'main';
+    if (kind !== 'land') pass.setIndexBuffer(this.ib[kind], format);
+    let bound = -2;
     for (let turn = 0; turn < (main ? 1 : 2); turn++) {
-      let ready = false; for (let i = 0; i < l.n; i++) { const q = l.all[i]; if (!main && (q.id >> SHIFT ? 1 : 0) !== turn) continue; if (!ready) { pass.setPipeline(this.pipe(kind, v, turn > 0)); ready = true; } pass.drawIndexed(q.count, 1, q.first, q.base, q.id); }
+      let ready = false;
+      for (let i = 0; i < l.n; i++) {
+        const q = l.all[i];
+        if (!main && (q.id >> SHIFT ? 1 : 0) !== turn) continue;
+        if (!ready) { pass.setPipeline(this.pipe(kind, v, turn > 0)); ready = true; }
+        if (bound !== q.sector) {
+          bound = q.sector;
+          const tile = bound < 0 ? null : this.sectors[bound]!;
+          pass.setVertexBuffer(0, tile ? (kind === 'road' ? tile.road : tile.land) : this.vb[kind]);
+          if (kind === 'land') pass.setIndexBuffer(tile?.index ?? this.ib.land, tile?.format ?? format);
+        }
+        pass.drawIndexed(q.count, 1, q.first, q.base, q.id);
+      }
     }
   }
 }
