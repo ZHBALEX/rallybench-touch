@@ -1,4 +1,4 @@
-import{b as e,c as t,d as n,f as r,r as i,u as a,w as o}from"./main-Dq06y9mC.js";var s=`// The car of the best run: a car of cold, thin light that stands in the world. SHARED is put in front.
+import{b as e,c as t,d as n,f as r,r as i,u as a,w as o}from"./main-_UAqOZTF.js";var s=`// The car of the best run: a car of cold, thin light that stands in the world. SHARED is put in front.
 struct Ghost { car: mat4x4f, sd: vec2f, show: f32, tag: f32 }               // car: car space to world; sd: place on the stage, for the light; show: 0 .. 1; tag: alpha of the picture, tells the anti-aliasing what moves with the ghost (taa.wgsl)
 struct Part { lo: vec4f, size: vec4f, m0: vec4f, m1: vec4f, m2: vec4f }     // box that the places of the vertices fill, rows of the matrix that turns the part in car space
 @group(1) @binding(0) var<uniform> G: Ghost;

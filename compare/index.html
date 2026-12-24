@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>移动端画面对比 · Trollvei 84</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111514;color:#f2f1e7;font:15px/1.55 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:clamp(15px,4vw,48px) max(14px,env(safe-area-inset-left)) 30px}
+header,nav,footer,.stats{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header strong{font-weight:900;font-size:clamp(20px,3.4vw,32px);letter-spacing:-.05em}em{color:#ffbf33;font-style:normal}
+a{color:inherit}header a{background:#ffbf33;color:#191913;font-weight:bold;text-decoration:none;padding:9px 18px;border-radius:5px}
+h1{font-size:clamp(20px,3vw,29px);margin:28px 0 4px}
+p,footer{color:#b6bcb8;font-size:14px;margin:0 0 16px}
+nav{gap:5px;margin:18px 0 10px}
+button{flex:1;font:600 15px system-ui;color:inherit;background:#222a28;border:1px solid transparent;padding:10px 0;border-radius:5px;cursor:pointer}
+button[aria-pressed=true]{background:#3c321a;color:#ffce66;border-color:#eeb744}
+figure{--x:50%;margin:0;position:relative;aspect-ratio:844/390;background:#19201d;isolation:isolate;overflow:hidden;border-radius:6px}
+img,figure input{position:absolute;inset:0;width:100%;height:100%;margin:0;user-select:none}
+#left{clip-path:inset(0 calc(100% - var(--x)) 0 0)}
+figure b{position:absolute;top:8px;padding:4px 10px;border-radius:4px;background:#111b;font-size:13px}
+.before{left:15%}.after{right:15%;color:#ffcf65}
+.bar{height:100%;position:absolute;top:0;left:var(--x);width:2px;transform:translateX(-50%);background:#ffbf33}
+.bar:after{content:'‹  ›';white-space:pre;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#ffbf33;color:#121714;font:bold 20px system-ui;box-shadow:0 1px 10px #1116}
+figure input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid #ffc244;outline-offset:3px}
+.stats{padding:14px 0;flex-wrap:wrap;font-variant-numeric:tabular-nums;border-bottom:1px solid #38413d;margin-bottom:17px}
+.stats strong{font-size:clamp(17px,2.2vw,23px)}footer{margin:24px 0 0;font-size:12px;flex-wrap:wrap}
+@media(max-width:550px){button{font-size:13px}p{font-size:13px}.stats{font-size:13px}figure b{font-size:11px}}
+@media (orientation:landscape) and (max-height:540px){
+  main{padding-top:7px}
+  header{position:absolute;right:max(14px,env(safe-area-inset-right));top:7px;height:39px}
+  header strong,h1,h1+p{display:none}
+  header a{font-size:13px;padding:8px 10px}
+  nav{margin:0 105px 7px 0}
+  button{font-size:13px;padding:9px 0}
+  figure{max-width:calc((100dvh - 62px) * 2.1641);margin:auto}
+}
+</style>
+<main>
+<header><strong>TROLLVEI <em>84</em></strong><a href="../">进入赛道 ↗</a></header>
+<h1>手机画质对比</h1>
+<p>左右拖动分界线，比较同一位置、同一帧的游戏截图。左边是上一版，右边是优化版。</p>
+<nav aria-label="选择路段">
+<button aria-pressed="true">林道追车</button><button>雨中座舱</button><button>林间右弯</button><button>林缘左弯</button>
+</nav>
+<figure>
+<img id="right" src="new120.jpg" alt="优化后的游戏画面">
+<img id="left" src="base120.jpg" alt="上一版游戏画面">
+<b class="before">上一版</b><b class="after">优化版</b>
+<div class="bar"></div>
+<input type="range" min="0" max="100" value="50" aria-label="显示上一版画面的比例">
+</figure>
+<div class="stats" aria-live="polite"><span id="location"></span><strong id="values"></strong></div>
+<p>计数范围为主视角里的树木、草丛和路面散落物。四帧合计减少 64.1% 的三角面，车辆、道路和天空不计入。这一比例不代表帧率提升幅度。</p>
+<p>截图取自电脑 Edge 的 WebGPU 手机模拟环境，视口为 844 × 390，像素比为 2。两版使用相同的 1280 × 591 输出、960 × 444 场景分辨率和固定的模拟步长。实际帧率取决于设备。</p>
+<footer><span><a href="https://github.com/matthewthedude/rallybench">Trollvei 84 by @matthewabides</a> · <a href="../licences.txt">CC BY 4.0</a></span><a href="https://github.com/ZHBALEX/rallybench-touch">移动适配与测试 · ZHBALEX</a></footer>
+</main>
+<script>
+const records=[[120,343,845549,298538],[430,480,883710,319169],[815,668,879402,334191],[1330,856,833696,284197]];
+const find=s=>document.querySelector(s);
+const slider=find('input'),buttons=[...document.querySelectorAll('button')];
+slider.oninput=()=>find('figure').style.setProperty('--x',slider.value+'%');
+let pick=0;
+async function select(i){
+  const [frame,station,a,b]=records[i], ticket=++pick;
+  const paths=['base'+frame+'.jpg','new'+frame+'.jpg'];
+  await Promise.all(paths.map(src=>{const img=new Image();img.src=src;return img.decode().catch(()=>null)}));
+  if(ticket!==pick)return;
+  find('#left').src=paths[0];find('#right').src=paths[1];
+  buttons.forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+  find('#location').textContent=station+' 米 · 主视角植被和散落物';
+  find('#values').textContent=a.toLocaleString()+' → '+b.toLocaleString();
+  const delta=document.createElement('em');delta.textContent='  −'+((1-b/a)*100).toFixed(1)+'%';find('#values').append(delta);
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i));select(0);
+</script>
+</html>
