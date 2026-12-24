@@ -107,7 +107,7 @@ export class UI {
 
   private menuPage(s: HudState): Page {
     const list: List = new List([
-      { label: 'Start stage', note: this.way, run: () => { if (this.localOnly || this.test || this.driver.entered) this.on.start(); else this.open(this.entryPage(true)); } },
+      { label: 'Start stage', drive: true, note: this.way, run: () => { if (this.localOnly || this.test || this.driver.entered) this.on.start(); else this.open(this.entryPage(true)); } },
       { label: 'Best times', note: s.best ? clock(s.best, 2, true) : '', run: () => this.open(this.timesPage()) }, { label: 'Driver', note: ' ', run: () => this.open(this.entryPage(!this.localOnly && !this.test && !this.driver.entered)) },
       { label: 'Settings', run: () => this.open(this.settingsPage()) }, { label: 'Controls', run: () => this.open(this.plain('controls plate', controlsPage())) }, { label: 'Credits', run: () => this.open(this.plain('credits plate', creditsPage())) }, { label: 'Full screen', run: () => this.on.fullscreen() }]);
     const page = this.side('menu', h('header', '', h('h1', '', 'Trollvei 84'), h('p', '', 'Special stage 7, wet tarmac'), h('p', 'touch', 'Driving needs a keyboard or a gamepad.'), this.crowd), list, () => {}, [this.gpu ? slowGpuNote(this.gpu) : null], this.made), open = page.open;
@@ -124,7 +124,7 @@ export class UI {
     return new EntryForm(this.driver, first, [['Car', 'VARG R4'], ['Stage', this.way || 'SS7'], ['Road', 'Wet tarmac']], { save: name => { this.driver = { ...this.driver, name, entered: true }; if (!this.test) saveDriver(this.driver); }, go: () => { if (first) this.on.start(); else this.close(); }, back: () => this.close() }, this.el.dataset.input !== 'touch', !this.localOnly && this.scores.any ? () => this.scores.remove(this.driver.id) : undefined, this.localOnly);
   }
   private pausePage(s: HudState): Page {
-    const list = new List([{ label: 'Continue', run: () => this.on.resume() }, { label: 'Restart stage', run: () => this.on.restart() }, { label: 'Settings', run: () => this.open(this.settingsPage()) }, { label: 'Controls', run: () => this.open(this.plain('controls plate', controlsPage())) }, { label: 'Leave stage', run: () => this.on.menu() }]);
+    const list = new List([{ label: 'Continue', drive: true, run: () => this.on.resume() }, { label: 'Restart stage', drive: true, run: () => this.on.restart() }, { label: 'Settings', run: () => this.open(this.settingsPage()) }, { label: 'Controls', run: () => this.open(this.plain('controls plate', controlsPage())) }, { label: 'Leave stage', run: () => this.on.menu() }]);
     return this.side('pause', h('header', '', h('h1', '', 'Paused'), h('p', '', `${clock(s.time, 1, true)}, ${distance(s.toGo, this.s.units)} to go`), this.crowd), list, () => this.on.resume(), [this.gpu ? slowGpuNote(this.gpu) : null]);
   }
   /** The run goes to the table of the world while the instruments still stand, so that the place is there with the time card. Runs of the computer and of tests stay here. */

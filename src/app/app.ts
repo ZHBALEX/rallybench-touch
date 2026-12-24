@@ -21,6 +21,7 @@ import { Loading, nextFrame } from './loading';
 import { builtIn, onWindows } from './machine';
 import { Pace, PRESETS, shares } from './pace';
 import type { Params } from './params';
+import { FrameFence } from './frame-fence';
 import { LoadRecovery } from './load-recovery';
 import { Robot } from './robot';
 import { Scene } from './scene';
@@ -119,7 +120,7 @@ export class App {
       for (let k = 0; k < (S.quickBoot ? 1 : 3); k++) draw(this.first);
       await S.done(); await nextFrame(); if (this.dead) return;
     }
-    await this.calibrate(() => tell(n++ / steps)); if (this.dead) return; this.choose(); this.preset(); G.camera = this.p.cam ?? 'cockpit'; G.toMenu(); S.restart(G);
+    await this.calibrate(() => tell(n++ / steps)); if (this.dead) return; this.choose(); this.preset(); G.camera = this.p.cam ?? 'cockpit'; G.toMenu(); S.restart(G, !S.quickBoot);
     // Retain all three temporal history frames at the final size.
     for (let k = 0; k < 3; k++) { draw(this.pace.size); if (!S.quickBoot || k === 2) await S.done(); }
   }
@@ -184,10 +185,31 @@ export class App {
 
   // ---------------------------------------------------------------- the loop
   /** pictures that were sent to the graphics card and are not finished */
-  private flying = 0; private landed = () => { this.flying--; };
-  private sent() { this.flying++; this.gpu.queue.onSubmittedWorkDone().then(this.landed, this.landed); }
+  private frames = new FrameFence();
+  private get flying() { return this.frames.pending; }
+  private sent() { this.frames.sent(this.gpu.queue); }
+  private stalled?: HTMLElement;
+  private checkFrames(now: number) {
+    if (!this.frames.stalled(this.gpu.queue, now)) {
+      if (this.stalled) { this.stalled.remove(); this.stalled = undefined; }
+      return;
+    }
+    if (this.stalled || !this.ui || document.hidden) return;
+    const panel = this.stalled = document.createElement('div');
+    panel.className = 'load-recovery';
+    panel.setAttribute('role', 'status');
+    panel.textContent = 'Waiting for the graphics card. You can restart with lighter effects.';
+    const link = document.createElement('a'), url = new URL(location.href);
+    url.searchParams.set('no', [...new Set(['rain', ...(url.searchParams.get('no') || '').split(',').filter(Boolean)])].join(','));
+    url.searchParams.set('quality', 'low');
+    url.searchParams.set('fast', '1');
+    link.href = url.href;
+    link.textContent = 'Retry with lighter effects';
+    panel.append(link);
+    this.ui.el.append(panel);
+  }
   private tick = (now: number) => {
-    if (this.dead) return; this.raf = requestAnimationFrame(this.tick); if (!this.pace.refresh(now, this.flying)) return;
+    if (this.dead) return; this.raf = requestAnimationFrame(this.tick); this.checkFrames(now); if (!this.pace.refresh(now, this.flying)) return;
     try { if (this.film) this.drawFilm(now); else this.drawGame(now); this.faults = 0; } catch (e) { if (++this.faults === 1) console.error(e); if (this.faults > 20) this.fail(e); }
   };
 
@@ -218,8 +240,12 @@ export class App {
   private ready() { this.damaged.then(() => this.scene.done()).then(nextFrame).then(() => { window.__ready = true; }); }
 
   // ---------------------------------------------------------------- changes
-  private go(f: () => void) { f(); this.canvas.focus?.(); this.sound.unlock(); this.keepAwake(); }
-  private enter(ph: Phase) { const old = this.phase; this.phase = ph; if (ph === 'pause') this.settle = 0; if (old === 'pause') { this.pace.fresh(); this.lastDraw = 0; } else if (ph === 'countdown' || ph === 'replay' || ph === 'menu') this.scene.restart(this.game!); this.keepAwake(); }
+  private go(f: () => void) {
+    try { f(); } catch (error) { this.fail(error); return; }
+    if (this.phase === 'menu') this.ui?.el.querySelector('.item')?.setAttribute('aria-busy', 'true');
+    this.canvas.focus?.(); this.sound.unlock(); this.keepAwake();
+  }
+  private enter(ph: Phase) { const old = this.phase; this.phase = ph; if (ph === 'pause') this.settle = 0; if (old === 'pause') { this.pace.fresh(); this.lastDraw = 0; } else if (ph === 'countdown' || ph === 'replay' || ph === 'menu') this.scene.restart(this.game!, !this.scene.quickBoot); this.keepAwake(); }
   /** New settings, also while driving. */
   use(s: Settings) { this.settings = { ...s }; if (this.p.grain !== null) this.settings.grain = this.p.grain; this.preset(); this.game?.setSettings(this.settings); this.sound.settings(this.settings); this.settle = SETTLE; }
   private toggleHud() { const s = { ...this.settings, hud: !this.settings.hud }; this.settings = s; this.ui?.setSettings(s); saveSettings(s); this.game?.setSettings(s); }

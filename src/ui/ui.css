@@ -118,6 +118,10 @@
 .gpu .path span + span::before { content: ''; position: absolute; left: -.2rem; top: .095rem; width: .075rem; height: .075rem; border: solid var(--sign); border-width: .02rem .02rem 0 0; transform: rotate(45deg); }
 
 .list { position: relative; }
+.list .item { touch-action: manipulation; }
+.list .item[aria-busy=true] { cursor: wait; }
+.list .item[aria-busy=true] small { display: none; }
+.list .item[aria-busy=true]::after { content: 'Starting…'; font-size: .24rem; }
 .ui .item { position: relative; display: flex; justify-content: space-between; align-items: center; width: 100%; height: var(--row); padding: 0 .56rem 0 .26rem; font-size: .37rem; font-weight: 700; transition: color .07s; }
 .item small { font-size: .26rem; color: var(--dim); }
 .ui .item.sel, .item.sel small { color: var(--ink); }

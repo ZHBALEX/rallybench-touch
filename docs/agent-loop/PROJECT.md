@@ -106,3 +106,9 @@ The loading label alone does not establish the exact cause of a stall. The hidde
 A test left the rain insert pipeline promise unresolved. The 10-second deadline cancelled the optional setup, and the menu and driving controls worked without dynamic windscreen effects. In a second test a WebGPU error scope never returned. A separate link appeared after the loading stall and restarted with `?no=rain`. Normal runs kept rain enabled. This protects asynchronous startup. A frozen browser process cannot run a JavaScript watchdog.
 
 Run `pnpm run build`, `node --test test/startup.mjs test/route-stream.mjs test/rain-startup.mjs test/touch.test.mjs test/compact-packs.mjs`, `node test/stream-ground.mjs dist/assets` and `node test/stream-forest.mjs dist/assets`. The controller tests exercise a synthetic forward and reverse traversal at 64 m/s, a restart during download and an interrupted upload.
+
+## Start Stage touch and frame recovery
+
+The initial hosted menu tap succeeded in a desktop Edge tablet profile. With two deliberately unresolved WebGPU completion callbacks, the previous build stopped drawing on the menu after two frames even though the input was received. A later queue fence now covers all preceding submissions. If none returns, a recovery link appears without submitting more frames. Touch releases on driving actions no longer require a synthesized click, and the mobile menu and countdown skip repeated windscreen simulation bursts. The glass collects drops in real time.
+
+Recheck with `node --test test/stage-start.mjs` and `pnpm run typecheck`. In local Edge touch emulation, withholding those callbacks and separately suppressing synthesized menu clicks both allowed manual starts past 100 m with the throttle held. These fault injections demonstrate two failure modes. The triggering condition on a particular iOS device remains unknown.

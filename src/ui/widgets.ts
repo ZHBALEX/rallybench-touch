@@ -2,17 +2,18 @@
 import type { Settings } from '../types';
 import { h, markup } from './dom';
 import { ROWS, change, type Row } from './settings';
+import { activate } from './activate';
 import { sign } from './sign';
 
 export type Nav = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'del';
-export interface Item { label: string; note?: string; run(): void }
+export interface Item { label: string; note?: string; drive?: boolean; run(): void }
 
 /** Vertical list; the chosen entry stands on a road sign. */
 export class List {
   readonly el = h('div', 'list'); index = 0; private buttons: HTMLButtonElement[]; private plate: HTMLElement;
   constructor(readonly items: Item[], width = 480, private row = 72) {
     this.plate = h('div', 'cursor'); this.plate.append(sign(width, row)); this.el.append(this.plate); this.el.style.setProperty('--row', row / 100 + 'rem'); this.el.style.width = width / 100 + 'rem';
-    this.buttons = items.map((it, i) => { const b = h('button', 'item', h('span', '', it.label), it.note ? h('small', '', it.note) : null); b.type = 'button'; b.addEventListener('pointermove', () => this.select(i)); b.addEventListener('click', () => { this.select(i); it.run(); }); this.el.append(b); return b; });
+    this.buttons = items.map((it, i) => { const b = h('button', 'item', h('span', '', it.label), it.note ? h('small', '', it.note) : null); b.type = 'button'; b.addEventListener('pointermove', () => this.select(i)); const choose = () => { this.select(i); it.run(); }; if (it.drive) activate(b, choose); else b.addEventListener('click', choose); this.el.append(b); return b; });
     this.select(0, false);
   }
   note(i: number, text: string) { const b = this.buttons[i]; let s = b.querySelector('small'); if (!s) b.append(s = h('small')); s.textContent = text; }
