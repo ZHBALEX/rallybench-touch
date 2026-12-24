@@ -1,0 +1,152 @@
+{
+ "road_agg_c": {
+  "file": "tex/road_agg_c.avif",
+  "size": [
+   2048,
+   2048
+  ],
+  "layers": 1,
+  "srgb": true,
+  "tile": [
+   1.5,
+   1.5
+  ],
+  "channels": "colour of stones and bitumen"
+ },
+ "road_agg_n": {
+  "file": "tex/road_agg_n.avif",
+  "size": [
+   2048,
+   2048
+  ],
+  "layers": 1,
+  "srgb": false,
+  "tile": [
+   1.5,
+   1.5
+  ],
+  "channels": "slope u, slope v (+-1.6), random number per stone, height -3..+1 mm"
+ },
+ "road_crack": {
+  "file": "tex/road_crack.avif",
+  "size": [
+   1200,
+   4800
+  ],
+  "layers": 1,
+  "srgb": false,
+  "tile": [
+   5.6,
+   22.4
+  ],
+  "channels": "distance to the nearest crack / 80 mm, its half width / 14 mm, random number per block, signed distance to a sealing band .5 +- 60 mm"
+ },
+ "tile_c": {
+  "file": "tex/tile_c.avif",
+  "size": [
+   1024,
+   1024
+  ],
+  "layers": 6,
+  "srgb": true,
+  "tiles": [
+   [
+    "litter",
+    1.26
+   ],
+   [
+    "moss",
+    2.6
+   ],
+   [
+    "turf",
+    2.0
+   ],
+   [
+    "mud",
+    1.3
+   ],
+   [
+    "gravel",
+    1.0
+   ],
+   [
+    "needles",
+    0.8
+   ]
+  ],
+  "channels": "colour; height, for gravel and needles the rank (a thing is there where rank < wanted density)"
+ },
+ "tile_n": {
+  "file": "tex/tile_n.avif",
+  "size": [
+   1024,
+   1024
+  ],
+  "layers": 7,
+  "srgb": false,
+  "tiles": [
+   [
+    "litter",
+    1.26
+   ],
+   [
+    "moss",
+    2.6
+   ],
+   [
+    "turf",
+    2.0
+   ],
+   [
+    "mud",
+    1.3
+   ],
+   [
+    "gravel",
+    1.0
+   ],
+   [
+    "needles",
+    0.8
+   ],
+   [
+    "rocky",
+    1.81
+   ]
+  ],
+  "channels": "slope u, slope v (+-1.6), height (moss: / 2)"
+ },
+ "noise": {
+  "file": "tex/noise.avif",
+  "size": [
+   1024,
+   1024
+  ],
+  "layers": 5,
+  "srgb": false,
+  "tiles": [
+   [
+    "road noise",
+    7.3
+   ],
+   [
+    "road wave",
+    11.3
+   ],
+   [
+    "ground fine",
+    10.0
+   ],
+   [
+    "ground coarse",
+    75.0
+   ],
+   [
+    "water",
+    2.0
+   ]
+  ],
+  "channels": "0 four noises of the road (tiles 7.3 and 1.13 m)   1 road: slopes of long waves (+-.08), film, pores (tile 11.3 m)   2 ground: cut mask .8/m, .9/m, 1.1/m, 3.4/m (tile 10 m)   3 ground: .27/m, .12/m (tile 75 m)   4 wind on water: two pairs, 7/m (tile 2 m)"
+ }
+}

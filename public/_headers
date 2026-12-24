@@ -1,0 +1,6 @@
+# Read by Cloudflare (Pages, Workers static assets) and Netlify; other hosts ignore this file.
+# The names of the code files change with their content, so a browser may keep them for ever. The data files are kept by the game itself (src/app/files.ts).
+/code/*
+  Cache-Control: public, max-age=31536000, immutable
+/*
+  X-Content-Type-Options: nosniff

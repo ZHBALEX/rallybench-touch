@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.pack binary
+*.avif binary
+*.webp binary
+*.png binary
+*.jpg binary
+*.bin binary
+public/assets/** -diff linguist-generated

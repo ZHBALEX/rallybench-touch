@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>texture compression</title><body style="background:#222;color:#ddd;font:14px monospace"><pre id="o"></pre>
+<script type="module">
+import { initGpu, shader } from '/src/core/gpu.ts'; import { Textures } from '/src/core/textures.ts'; import { fetchBytes } from '/src/core/pack.ts';
+// error of the block compressed textures against the originals, level 0 and 1
+const o = document.getElementById('o'), log = t => { o.textContent += t + '\n'; console.log(t); };
+try {
+  const gpu = await initGpu(r => log('lost ' + r)), d = gpu.device, T = new Textures(gpu); log(gpu.name + ' bc ' + gpu.bc);
+  const code = `@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var<storage, read_write> b: array<vec4f>; @group(0) @binding(2) var<uniform> m: vec4u; @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) { let s = textureDimensions(t, m.x); if (all(id.xy < s)) { b[id.y * s.x + id.x] = textureLoad(t, id.xy, m.x); } }`;
+  const pipe = d.createComputePipeline({ layout: 'auto', compute: { module: shader(d, code, 'read') } });
+  const read = async (t, level) => { const w = t.width >> level, h = t.height >> level, st = d.createBuffer({ size: w * h * 16, usage: 128 | 4 }), rb = d.createBuffer({ size: w * h * 16, usage: 1 | 8 }), u = d.createBuffer({ size: 16, usage: 64 | 8 }); d.queue.writeBuffer(u, 0, new Uint32Array([level, 0, 0, 0]));
+    const e = d.createCommandEncoder(), p = e.beginComputePass(); p.setPipeline(pipe); p.setBindGroup(0, d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: t.createView() }, { binding: 1, resource: { buffer: st } }, { binding: 2, resource: { buffer: u } }] })); p.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); p.end(); e.copyBufferToBuffer(st, 0, rb, 0, w * h * 16); d.queue.submit([e.finish()]); await rb.mapAsync(1); return new Float32Array(rb.getMappedRange().slice(0)); };
+  for (const f of ['film_5.png', 'film_17.6.png']) { const bytes = await fetchBytes('/ref/' + f);
+    for (const kind of ['color', 'data', 'normal', 'gray']) { const t0 = performance.now(), a = await T.image(bytes, { kind, label: f }), b = await T.image(bytes, { kind, compress: false }); await d.queue.onSubmittedWorkDone(); const ms = performance.now() - t0;
+      for (const lv of [0, 1]) { const x = await read(a, lv), y = await read(b, lv), n = kind === 'normal' ? 2 : kind === 'gray' ? 1 : 3; let e = 0, mx = 0, enc = v => kind === 'color' ? (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055) : v; for (let i = 0; i < x.length; i += 4) for (let c = 0; c < n; c++) { const q = enc(x[i + c]) - enc(y[i + c]); e += q * q; mx = Math.max(mx, Math.abs(q)); }
+        log(`${f} ${a.width}x${a.height} ${kind} ${a.format} level ${lv}: PSNR ${(-10 * Math.log10(e / (x.length / 4 * n))).toFixed(1)} dB, max ${(mx * 255).toFixed(0)}, ${ms.toFixed(0)} ms`); } } }
+  window.__ready = true;
+} catch (e) { window.__fail = e.stack || String(e); log(window.__fail); }
+</script>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Interface</title>
+<base href="/">
+<!-- The interface with invented live data, without the game.
+     ?screen=loading|menu|entry|driver|settings|controls|best|credits|countdown|hud|split|penalty|cut|wrong|off|back|pause|line|finish|replay|unsupported|lost|dash
+     &bg=film_5.png (from ref/) or a path; &live=1 the time runs; &pad=1 a gamepad is used; &touch=1 a phone; &hud=0 without instruments; &gpu=name hint for a slow graphics card
+     entry, driver: &name=Moose &new=1 without a name &write=typed text &accepted=1; loading: &p=.4 &step=Trees &detail=… &unknown=1; countdown: &n=3; pace note: &note=3 left tightens&grade=3&side=-1&dist=80; finish: &first=1 &slow=1 &pen=1; replay: &rate=.4; dash: &vals=5,89,103 or &phase=countdown|split|finish -->
+<style>
+  html, body { margin: 0; height: 100%; background: #16201c; overflow: hidden; }
+  #bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #dash { position: fixed; inset: 0; margin: auto; }
+</style>
+<img id="bg" alt="" hidden>
+<script type="module" src="/test/ui.ts"></script>
+</html>

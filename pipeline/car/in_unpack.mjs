@@ -1,0 +1,8 @@
+// Geometry of a finished car pack as plain arrays, for checks:   node pipeline/car/in_unpack.mjs public/assets/car/exterior.pack <folder>
+// Writes vb.u8 (20 bytes per point), ib.u32, pos.f32 (car space of the rest pose) and meta.json.
+import fs from 'fs'; import zlib from 'zlib'; import { MeshoptDecoder } from 'meshoptimizer/decoder';
+const [, , file, dir] = process.argv, d = fs.readFileSync(file), n = d.readUInt32LE(4), h = JSON.parse(d.subarray(8, 8 + n)), base = 8 + n; await MeshoptDecoder.ready; fs.mkdirSync(dir, { recursive: true });
+const get = k => { const e = h.arrays[k], b = d.subarray(base + e.offset, base + e.offset + e.bytes); if (e.codec === 'raw') return b; const z = zlib.gunzipSync(b); if (e.codec === 'gz') return z; const o = new Uint8Array(e.count * e.stride); (e.codec === 'mvgz' ? MeshoptDecoder.decodeVertexBuffer : MeshoptDecoder.decodeIndexBuffer)(o, e.count, e.stride, z); return o; };
+const vb = Buffer.from(get('vb')), ib = Uint8Array.from(get('ib')), idx = new Uint32Array(ib.buffer), pos = new Float32Array(vb.length / 20 * 3), done = new Uint8Array(vb.length / 20);
+for (const m of h.meta.nodes) for (const w of m.draws) for (let i = w.first; i < w.first + w.count; i++) { const v = idx[i]; if (done[v]) continue; done[v] = 1; for (let k = 0; k < 3; k++) pos[v * 3 + k] = m.lo[k] + m.size[k] * vb.readUInt16LE(v * 20 + k * 2) / 65535; }
+fs.writeFileSync(dir + '/vb.u8', vb); fs.writeFileSync(dir + '/ib.u32', ib); fs.writeFileSync(dir + '/pos.f32', Buffer.from(pos.buffer)); fs.writeFileSync(dir + '/meta.json', JSON.stringify(h.meta)); console.log(file.split('/').pop(), vb.length / 20, 'points', idx.length / 3, 'triangles', h.meta.nodes.length, 'nodes');

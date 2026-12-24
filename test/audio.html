@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Sound of the car</title>
+<!-- The live sound without the picture.
+     ?check=offline  renders the drive of the film through the browser's audio thread, faster than real time → window.__result (&crash=1: with four crashes a second and all that can hang loose)
+     ?check=live     plays it for some seconds, changes the camera, pauses, goes on → window.__result
+     Without "check": sliders, events, the drive of the film, the game's own demonstration drive. -->
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #11161a; color: #cfd8dc; font: 14px/1.45 system-ui, sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 18px 20px 28px; }
+  h1 { font-size: 19px; font-weight: 600; margin: 0 0 12px; color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+  section { background: #1a2126; border-radius: 8px; padding: 12px 14px; }
+  h2 { font-size: 12px; font-weight: 600; margin: 0 0 8px; color: #8fa3ad; }
+  button, select { font: inherit; color: #e8eef1; background: #2a343b; border: 1px solid #3a4850; border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+  button:hover, select:hover { background: #35424a; } button.on { background: #c8541c; border-color: #e0672b; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #ffb26b; outline-offset: 2px; }
+  label.s { display: grid; grid-template-columns: 108px 1fr 62px; gap: 10px; align-items: center; margin: 3px 0; } label.s output { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
+  input[type=range] { width: 100%; accent-color: #e0672b; }
+  canvas { width: 100%; height: 220px; display: block; background: #000; border-radius: 6px; }
+  #state { font-variant-numeric: tabular-nums; color: #8fa3ad; }
+</style>
+<main>
+  <h1>Sound of the car</h1>
+  <div class="row" id="top"></div>
+  <canvas id="spec" width="1200" height="220"></canvas>
+  <p id="state">Press “Start”. Browsers allow sound only after a click.</p>
+  <div class="cols"><section><h2>Car</h2><div id="car"></div></section><section><h2>Road and weather</h2><div id="road"></div></section><section><h2>Crash</h2><div class="row" id="crash"></div></section><section><h2>Events</h2><div class="row" id="events"></div><h2>Volume</h2><div id="volume"></div></section></div>
+</main>
+<script type="module" src="./audio.ts"></script>
+</html>

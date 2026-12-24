@@ -1,0 +1,35 @@
+/* The page for phones and tablets (handheld.ts). 1rem is about a fifth of the shorter side of the screen, so that the title sign fits into 320 px. */
+.handheld { font-size: clamp(50px, min(15.2vw, 21vh), 92px); }
+.handheld, .handheld body { height: auto; min-height: 100%; overflow: auto; background: #0b0e0d; }
+.handheld main { --bone: #efeadd; --ink: #131615; --sign: #f7b71d; position: relative; box-sizing: border-box; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: .5rem;
+  padding: max(.42rem, env(safe-area-inset-top)) max(.4rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.4rem, env(safe-area-inset-left)); overflow: hidden; color: var(--bone);
+  font: 500 .32rem/1.36 Trollvei, 'Roboto Condensed', 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; -webkit-tap-highlight-color: transparent; }
+.handheld main * { box-sizing: border-box; margin: 0; }
+/* the car stands in the upper half, below it the picture sinks into the dark */
+.photo { position: absolute; left: 50%; top: 0; width: max(100%, 116vh); height: 66vh; max-width: none; object-fit: cover; object-position: 45% 60%; transform: translateX(-46%); opacity: 0; transition: opacity .8s; }
+.photo.on { opacity: 1; }
+main::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(11, 14, 13, .45), rgba(11, 14, 13, .1) 22vh, rgba(11, 14, 13, .3) 40vh, #0b0e0d 64vh); }
+main > div { position: relative; z-index: 2; }
+.sign { display: block; overflow: visible; }
+.sign .plate { fill: var(--sign); }
+.sign .rim { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.title { zoom: .62; color: var(--ink); font-size: .74rem; font-weight: 700; line-height: 1.08rem; }
+.title span { position: absolute; top: 0; left: .3rem; }
+.title span + span { left: auto; right: .6rem; }
+.words { width: 100%; max-width: 7.4rem; }
+.words h1 { font-size: .68rem; font-weight: 700; line-height: 1.08; text-wrap: balance; }
+.words p { margin: .2rem 0 .34rem; text-wrap: pretty; }
+.follow { position: relative; display: block; width: 5.6rem; max-width: 100%; font-size: .335rem; font-weight: 700; line-height: .96rem; color: var(--ink); text-decoration: none; }
+.follow span { position: absolute; left: .3rem; top: 0; display: flex; align-items: center; gap: .16rem; white-space: nowrap; }
+.logo { width: .84em; height: .86em; fill: currentColor; flex: none; }
+.share { display: block; margin-top: .22rem; padding: .14rem 0; border: 0; font: inherit; font-size: .3rem; color: inherit; background: none; text-decoration: underline; text-decoration-color: rgba(239, 234, 221, .4); text-underline-offset: .07rem; cursor: pointer; }
+.handheld input { width: 100%; padding: .12rem; border: 1px solid rgba(239, 234, 221, .4); font: inherit; font-size: 16px; color: inherit; background: none; }
+/* across: the words stand on the left, the car on the right */
+@media (orientation: landscape) {
+  .handheld { font-size: clamp(42px, 13.2vh, 92px); }
+  .handheld main { gap: .3rem; font-size: .36rem; }
+  .photo { left: auto; right: 0; width: 70%; height: 100%; transform: none; object-position: 45% 60%; }
+  main::before { background: linear-gradient(90deg, #0b0e0d 30%, rgba(11, 14, 13, .72) 52%, rgba(11, 14, 13, .15)); }
+  .words { max-width: 6rem; }
+}
+@media (prefers-reduced-motion: reduce) { .photo { transition: none; } }

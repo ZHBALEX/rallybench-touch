@@ -1,0 +1,33 @@
+node_modules/
+dist/
+# results of tests, large test data, stand-ins and working copies
+shots/
+/build/
+test/post_data/
+public/assets/car_dummy/
+*_lab*/
+*_wip/
+*_new/
+*_next/
+# folders below test/ are working copies of somebody, except this one
+/test/*/
+!/test/rain/
+/test/*.pack
+/test/road_variants2.json
+/test/road_variants3.json
+# frames of the film with its caption (test/ui.html and test/textures.html look for them)
+/ref/
+# belongs to one computer or one account
+.browsers.json
+.scores/
+/check.sql
+.release-private
+wrangler.jsonc
+wrangler.toml
+.wrangler/
+.dev.vars*
+.env*
+.DS_Store
+__pycache__/
+*.pyc
+*.log

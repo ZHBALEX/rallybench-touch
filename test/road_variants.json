@@ -1,0 +1,55 @@
+[
+ {
+  "name": "live",
+  "wip": "src"
+ },
+ {
+  "name": "no film",
+  "swap": "film_at(rel, m, s.geo, s.coatRough, g.coatLost, pix)=>vec3f(.1)",
+  "wip": "src"
+ },
+ {
+  "name": "no shine",
+  "swap": "shine_at(rel, n, s.geo, s.rough, g.lost)=>vec3f(.1)",
+  "wip": "src"
+ },
+ {
+  "name": "aniso 8",
+  "swap": "aggColor, sharpRepeat=>aggColor, softRepeat||aggShape, sharpRepeat=>aggShape, softRepeat",
+  "wip": "src"
+ },
+ {
+  "name": "crack aniso 4",
+  "swap": "crackTex, sharpRepeat=>crackTex, softRepeat",
+  "wip": "src"
+ },
+ {
+  "name": "no shoulder",
+  "swap": "if (off > .001) {=>if (off > 2.0) {",
+  "wip": "src"
+ },
+ {
+  "name": "shoulder aniso 4",
+  "swap": "sharpRepeat, ua, T_MUD=>softRepeat, ua, T_MUD||sharpRepeat, ub, T_MUD=>softRepeat, ub, T_MUD",
+  "wip": "src"
+ },
+ {
+  "name": "no loose",
+  "swap": "if (density < .0005) { return o; }=>if (density < 9.0) { return o; }",
+  "wip": "src"
+ },
+ {
+  "name": "no n2",
+  "swap": "let n2 = textureSampleGrad(noiseTex, softRepeat, p / 1.13 + vec2f(.57, fract(s0 / 1.13 + .29)), N_ROAD, dx / 1.13, dy / 1.13);=>let n2 = fract(p.xyyx * .13);",
+  "wip": "src"
+ },
+ {
+  "name": "land one scan",
+  "swap": "if (p.cut < .002) {=>if (p.cut < 2.0) {",
+  "wip": "src"
+ },
+ {
+  "name": "live again",
+  "wip": "src"
+ }
+]

@@ -1,0 +1,11 @@
+// The site at Cloudflare: files from dist/, the scores from functions/. How to use it: docs/hosting.md.
+// Copy it to wrangler.jsonc (git ignores that name) and put in the number that `npx wrangler d1 create trollvei84-board` prints. The number belongs to one account, so it is not published.
+// Do not add "cache": { "enabled": true }: every file of the game would then count as a call of a function.
+{
+  "name": "trollvei84",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-01",
+  // Paid plan only: drives every run again before it counts. The free plan ends a call after 10 ms, then nothing could be sent at all.
+  // "vars": { "CHECK": "1" },
+  "d1_databases": [{ "binding": "DB", "database_name": "trollvei84-board", "database_id": "00000000-0000-0000-0000-000000000000", "preview_database_id": "DB" }]
+}
