@@ -53,7 +53,17 @@ export type Place = 'seat' | 'outside' | 'replay';
 
 export class Pace {
   /** milliseconds between two refreshes of the display; one picture every `every` refreshes */
-  period = 1000 / 60; every = 1;
+  period = 1000 / 60;
+  frameLimit: 0 | 30 | 60 = 0;
+  private interval = 1;
+  // Count refreshes instead of sleeping. A 120 Hz display can present 60
+  // evenly spaced frames. Preserve any slower interval chosen by the GPU.
+  private get floor() {
+    if (!this.frameLimit || !this.live) return 1;
+    return Math.max(1, Math.ceil(1000 / (this.period * this.frameLimit) - .06));
+  }
+  get every() { return Math.max(this.interval, this.floor); }
+  set every(n: number) { this.interval = n; }
   scale = 1; size = 1;
   /** set for tests: scale and size stay */
   fixed: number | null = null;
@@ -152,12 +162,12 @@ export class Pace {
     }
     this.over = 0;
     // ---- enough time: more pictures first
-    if (live && this.every > 1 && this.calm > 2500 && now - this.rateAt > this.rateWait) {
+    if (live && this.every > this.floor && this.calm > 2500 && now - this.rateAt > this.rateWait) {
       this.rateAt = now - this.rateWait + 3000; const e = this.rate(Math.max(this.load, this.slowLoad, 1) * 1.04); if (e < this.every) { this.every = e; this.rateAt = now; this.best(this.room * .92, Math.max(this.load, this.slowLoad)); return this.change(this.planSize, this.planScale, `every ${this.every}`); }
     }
     // ---- a finer one: the whole picture at once when it is much too coarse, the world soon, small gains of the whole picture only when nobody looks
     const slow = at === 'outside' ? Math.max(this.slowLoad, 1) : this.slowLoad, load = Math.max(this.load, slow);
-    if (!quiet && this.size < 1 - GAIN + 1e-3 && now - this.sizeAt > this.sizeWait && (!live || this.every <= Math.max(1, Math.floor(1000 / 58 / this.period)))) {
+    if (!quiet && this.size < 1 - GAIN + 1e-3 && now - this.sizeAt > this.sizeWait && (!live || this.every <= Math.max(this.floor, Math.floor(1000 / 58 / this.period)))) {
       if (this.best(room * .9, load, HEAVY, slow) && this.planSize > this.size + GAIN - 1e-3) {
         this.roomy += ms; if (this.roomy > 1500) { const z = Math.min(this.planSize, this.size + GROW), zz = z * z, s = z === this.planSize ? this.planScale : clamp(down(Math.sqrt(Math.max(room * .9 / load - c.fixed - c.output * zz, 0) / (Math.max(c.world, .01) * zz))), lo, hi); this.sizeAt = this.grownAt = now; return this.change(z, s, `size ${z.toFixed(2)}, much room`); }
       } else this.roomy = 0;
@@ -174,7 +184,7 @@ export class Pace {
       if (this.scale > lo + 1e-3) return this.change(this.size, Math.max(lo, this.scale - .1), 'late'); if (this.size > this.least + 1e-3) return this.change(Math.max(this.least, this.size - .15), this.scale, 'late'); if (this.live && this.target < 40) { this.every++; return this.change(this.size, this.scale, `every ${this.every}`); } return false;
     }
     if (this.calm > 3000) { this.late = 0; this.tried = null; } if (this.calm < (this.rateWait > 20e3 ? this.rateWait * .4 : 4000)) return false; const now: [number, number, number] = [this.size, this.scale, this.every];
-    if (this.live && this.every > Math.max(1, Math.floor(1000 / 58 / this.period))) { this.tried = now; this.every--; return this.change(this.size, this.scale, `every ${this.every}`); }
+    if (this.live && this.every > Math.max(this.floor, Math.floor(1000 / 58 / this.period))) { this.tried = now; this.every--; return this.change(this.size, this.scale, `every ${this.every}`); }
     if (this.scale < hi - 1e-3) { this.tried = now; return this.change(this.size, Math.min(hi, this.scale + 2 * STEP), 'calm'); }
     if (this.size < 1 - 1e-3) { this.tried = now; return this.change(Math.min(1, this.size + 2 * STEP), Math.max(lo, hi - 2 * STEP), 'calm'); } return false;
   }

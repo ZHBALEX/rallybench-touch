@@ -17,7 +17,8 @@ import taaCode from './wgsl/cabin_taa.wgsl?raw';
 
 /** Rows of the picture (0 = top) in which bonnet, lamps and mirrors can be seen from the seat. */
 const BONNET = [0, .72];
-const SHADOW = 2048, MASK_W = 480, MASK_H = 270, SOLID: DrawKind[] = ['opaque', 'mirror', 'lamp', 'emissive', 'led', 'screen', 'cutout', 'visor'];
+import { mobileRender, mobileShadowSide } from '../core/texture-budget';
+const SHADOW = mobileShadowSide, MASK_W = 480, MASK_H = 270, SOLID: DrawKind[] = ['opaque', 'mirror', 'lamp', 'emissive', 'led', 'screen', 'cutout', 'visor'];
 /** how far the pedals go (rad), so that they stay under the soles */ const PEDAL = { gas: .21, brake: .17, clutch: .24 };
 const sub = (t: GPUTexture, m = 0) => t.createView({ baseMipLevel: m, mipLevelCount: 1 });
 
@@ -69,7 +70,11 @@ export class CarLayer {
 
   /** Pose of all moving parts and the uniforms. After R.main has been set for this frame. */
   prepare(i: FrameInput) {
-    const R = this.R, c = this.car, s = i.state, q = R.gpu.queue, rad = Math.PI / 180; this.resize(R.opt.width, R.opt.height);
+    const R = this.R, c = this.car, s = i.state, q = R.gpu.queue, rad = Math.PI / 180;
+    // The exterior still needs the animated driver, but not the full-screen
+    // cockpit history and behind-glass surfaces. Keep six valid mip levels.
+    if (mobileRender() && !i.cockpit) this.resize(32, 32);
+    else this.resize(R.opt.width, R.opt.height);
     if (s) {
       const turn = -s.steerWheel * rad; for (const n of ['hands', 'rim', 'screen_spin', 'paddle_l', 'paddle_r']) c.pose(n, 0, 0, turn);
       // gear lever, handbrake and pedals move only with the hand and the feet of the driver

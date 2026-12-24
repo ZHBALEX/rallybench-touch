@@ -37,9 +37,13 @@ export class App {
   private robot: Robot | null = null; private raf = 0; private last = 0; private lastDraw = 0; private time = 0; private since = 0; private pictures = 0; private settle = SETTLE; private dead = false; private faults = 0; private phase: Phase | '' = ''; private idleMouse = 0; private wake: WakeLockSentinel | null = null; private outside = mat4.create(); /** the look of the damaged car has arrived */ private damaged: Promise<void> = Promise.resolve();
 
   constructor(readonly canvas: HTMLCanvasElement, readonly p: Params) {
-    if (touchMode()) { p.quality ??= 'low'; p.cam ??= 'chase'; }
+    if (touchMode()) p.cam ??= 'chase';
     this.settings = p.ui && !p.test ? loadSettings() : { ...DEFAULT_SETTINGS }; if (p.quality) this.settings.quality = p.quality; if (p.grain !== null) this.settings.grain = p.grain;
     if (touchMode()) {
+      // Keep the previous touch resolution and allow deliberate changes in Settings.
+      p.quality ??= chosen() && !p.test ? this.settings.quality : 'low';
+      this.settings.quality = p.quality;
+      this.settings.frameLimit ??= 60;
       this.settings.maxPixels = Math.min(this.settings.maxPixels, 1280);
       this.settings.motionBlur = Math.min(this.settings.motionBlur, .25);
     }
@@ -81,7 +85,9 @@ export class App {
   /** size of the output while loading: the full size of a large window would need a gigabyte only for the measurement */
   private first = 1;
   /** ?w= &h= ask for exactly this size */
-  private preset(gently = false) { const q = PRESETS[this.settings.quality]; this.pace.use(this.p.w ? { ...q, size: 1 } : q, gently); this.scene.quality(q); }
+  private preset(gently = false) {
+    this.pace.frameLimit = touchMode() ? this.settings.frameLimit ?? 60 : 0;
+    const q = PRESETS[this.settings.quality]; this.pace.use(this.p.w ? { ...q, size: 1 } : q, gently); this.scene.quality(q); }
 
   /** What does the picture cost on this machine? Three sizes, a third of a second each. The car stands at the start line and the camera sits in it: what the player sees first. */
   private async calibrate(tell: () => void) {

@@ -17,7 +17,10 @@ import lightCode from './wgsl/probe_light.wgsl?raw';
 
 /** The mirrored picture is wider than the screen by this factor and as high as this many screens; its upper border follows the horizon, because nothing above it is ever looked up. Needs a ground shader that asks mirror_uv() for the place, else the picture covers just the screen. */
 const WIDE = 1.16, HIGH = 1.12, FREE = groundCode.includes('mirror_uv(');
-const CUBE = 128, LEVELS = 7, PANO_W = 256, PANO_H = 128, PANO_LEVELS = 8, TAPS = 24, NEAR = .5;
+import { mobileRender } from '../core/texture-budget';
+// Quarter the texel count for rough environment reflections. The wet road
+// keeps its separate moving planar reflection at the player's chosen setting.
+const CUBE = mobileRender() ? 64 : 128, LEVELS = 7, PANO_W = 2 * CUBE, PANO_H = CUBE, PANO_LEVELS = 8, TAPS = 24, NEAR = .5;
 /** Middle of the cube in car space: top of the windscreen. */
 const CENTRE = [0, .3, 1.35];
 /** One face is drawn per frame, the one that has waited longest; up and down change slowly and come less often. */
@@ -47,7 +50,7 @@ export class Probes {
   /** 24 x radiance + brightness, 24 x direction, 24 x sun, 24 x radiance again, where the lowest eight see only what lies above the horizon; car space */ readonly lobes: GPUBuffer;
   /** the cabin seen from its middle, level = roughness * 7.5 - .6, alpha = window */ readonly pano: GPUTexture;
   /** the world mirrored at the plane of the road, half size, alpha = 1 / distance */ mirror!: GPUTexture;
-  /** 0 = no mirror (weak graphics cards) */ readonly options = { mirror: true, cube: true, pano: true, mirrorScale: .5, free: FREE, /** plants get simpler this many times nearer than in the main picture */ lodMirror: 4, lodCube: 2 };
+  /** 0 = no mirror (weak graphics cards) */ readonly options = { mirror: true, cube: true, pano: true, mirrorScale: .5, free: FREE, /** plants get simpler this many times nearer than in the main picture */ lodMirror: 4, lodCube: mobileRender() ? 3 : 2 };
 
   private faces: [WorldView, WorldView]; private view: WorldView; private raw: GPUTexture; private chain: GPUTexture; private faceColor: GPUTexture; private faceDepth: GPUTexture; private mirrorColor: GPUTexture | null = null; private mirrorDepth!: GPUTexture; private tiny: GPUTexture;
   private pipes: Record<string, GPUComputePipeline> = {}; private facePipe: GPURenderPipeline; private mirrorPipe: GPURenderPipeline; private finishLayout: GPUBindGroupLayout; private cubeLayout: GPUBindGroupLayout; private lobeLayout: GPUBindGroupLayout; private panoLayout: GPUBindGroupLayout; private blurLayout: GPUBindGroupLayout;

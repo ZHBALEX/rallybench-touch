@@ -1,7 +1,8 @@
 // Run with Node 22.18+ via node --test test/touch.test.mjs.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {touchMode, firstMip, mobileSide} from '../src/core/texture-budget.ts';
+import {Pace} from '../src/app/pace.ts';
+import {touchMode, firstMip, mobileSide, phoneScreen} from '../src/core/texture-budget.ts';
 
 test('iPad in desktop mode, touchscreen hybrid, input overrides', () => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -38,4 +39,27 @@ test('mobile caps respect individual layers, non-square textures and unlisted lo
   assert.equal(firstMip(1024,512,mobileSide('bark_nrm.avif')), 1);
   assert.equal(firstMip(4096,4096,mobileSide('ground light')), 0);
   assert.equal(firstMip(256,512,1024), 0);
+});
+
+test('phone profile is orientation independent', () => {
+  assert.equal(phoneScreen('Android', 844, 390), true);
+  assert.equal(phoneScreen('Android', 390, 844), true);
+  assert.equal(phoneScreen('Macintosh', 1024, 768), false);
+  assert.equal(phoneScreen('iPhone', 1024, 768), true);
+});
+
+test('frame limits respect refresh cadence, GPU back pressure and automatic mode', () => {
+  for (const hz of [60, 90, 120]) {
+    const p = new Pace();
+    p.period = 1000 / hz;
+    for (const cap of [60, 30, 0]) {
+      p.frameLimit = cap;
+      const count = Array.from({length: hz}, (_, i) => p.refresh((i+1)*1000/hz)).filter(Boolean).length;
+      assert.equal(count, cap === 0 ? hz : hz / Math.ceil(hz / cap));
+    }
+    p.frameLimit = 60;
+    p.every = 4;
+    assert.equal(p.every,4);
+    for (let i=0; i<6; i++) assert.equal(p.refresh(2000+i*1000/hz, 4),false);
+  }
 });

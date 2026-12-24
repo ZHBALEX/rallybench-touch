@@ -3,6 +3,7 @@ import type { Gpu } from '../core/gpu';
 import { FULLSCREEN, Timer, bufferOf, shader, target } from '../core/gpu';
 import type { Loader } from '../core/loader';
 import { Textures } from '../core/textures';
+import { mobileRender } from '../core/texture-budget';
 import { cross, dot, halton, mat4, norm, type Mat4, type Vec3 } from '../core/math';
 import { burning } from '../damage/parts';
 import { DEPTH, FRAME_BYTES, HDR, VIEW_BYTES, depthState, entry, layoutOf, MOVE } from './layouts';
@@ -26,10 +27,11 @@ export interface ViewSpec { name: string; target: ViewTarget; /** null = depth o
 const SLOTS = 48;
 
 export class Renderer {
+  private readonly compact = mobileRender();
   readonly textures: Textures; readonly timer: Timer; readonly frameLayout: GPUBindGroupLayout; readonly scatter: Scatter; private frameBuf: GPUBuffer; private viewBuf: GPUBuffer; private sunBuf: GPUBuffer; private frameData = new Float32Array(FRAME_BYTES / 4); private lit: [number, number, number] = [1, 1, 1]; private frameU32 = new Uint32Array(this.frameData.buffer);
   readonly views: ViewData[] = Array.from({ length: SLOTS }, () => new ViewData()); frame = 0; private slots = 0; ambient!: Ambient; group!: GPUBindGroup; private noise: GPUTexture; private samplers: GPUSampler[]; private sunMap: GPUTexture; private sunBaked: SunBaked; readonly white: GPUTexture;
   private pass1: GPUBindGroupLayout; private taaLayout: GPUBindGroupLayout; private mbLayout: GPUBindGroupLayout; private pipes: Record<string, GPURenderPipeline> = {}; private taaBuf: GPUBuffer; private mbBuf: [GPUBuffer, GPUBuffer];
-  t!: Record<'color' | 'depth' | 'fogged' | 'motion' | 'blurA' | 'world', GPUTexture> & { hist: [GPUTexture, GPUTexture] }; opt: RenderOptions = { width: 0, height: 0, scale: 1 }; rw = 0; rh = 0; reset = true; readonly main: WorldView; readonly car: CarLayer; input: FrameInput | null = null; film: FilmPost | null = null; /** the last picture before lens and film, for tests */ hdr!: GPUTexture; private blitPipe!: GPURenderPipeline; halfPipe!: GPURenderPipeline; private carPrev = mat4.create(); private ghostPrev = mat4.create(); private ghostSeen = false; private groups = new Map<string, GPUBindGroup>(); private shaftBound: GPUTexture | null = null;
+  t!: Record<'color' | 'depth' | 'fogged' | 'motion' | 'world', GPUTexture> & { blurA?: GPUTexture; hist: [GPUTexture, GPUTexture] }; opt: RenderOptions = { width: 0, height: 0, scale: 1 }; rw = 0; rh = 0; reset = true; readonly main: WorldView; readonly car: CarLayer; input: FrameInput | null = null; film: FilmPost | null = null; /** the last picture before lens and film, for tests */ hdr!: GPUTexture; private blitPipe!: GPURenderPipeline; halfPipe!: GPURenderPipeline; private carPrev = mat4.create(); private ghostPrev = mat4.create(); private ghostSeen = false; private groups = new Map<string, GPUBindGroup>(); private shaftBound: GPUTexture | null = null;
   /** everything that stands in the world, drawn in this order */
   readonly parts: WorldPart[] = [];
   /** passes that run before the world is drawn: shadows of the sun, mirror, cube around the car */
@@ -70,7 +72,10 @@ export class Renderer {
     if (o.width === this.opt.width && o.height === this.opt.height && o.scale === this.opt.scale) return; const same = this.t && o.width === this.opt.width && o.height === this.opt.height; this.opt = o; const d = this.gpu.device, W = o.width, H = o.height, w = this.rw = Math.max(8, Math.round(W * o.scale / 2) * 2), h = this.rh = Math.max(8, Math.round(H * o.scale / 2) * 2); this.groups.clear(); const inner = () => ({ color: target(d, { w, h, format: HDR, label: 'world color' }), depth: target(d, { w, h, format: DEPTH, label: 'world depth' }), fogged: target(d, { w, h, format: HDR, label: 'world fogged' }) });
     if (same) { this.t.color.destroy(); this.t.depth.destroy(); this.t.fogged.destroy(); Object.assign(this.t, inner()); return; }   // only the inner resolution changes: the history stays
     if (this.t) for (const t of Object.values(this.t).flat()) t.destroy();
-    this.film?.resize(W, H, W, H); this.t = { ...inner(), motion: target(d, { w: W, h: H, format: HDR, label: 'motion' }), blurA: target(d, { w: W, h: H, format: HDR, label: 'blur a' }), world: target(d, { w: W, h: H, format: HDR, mips: 6, label: 'world' }), hist: [target(d, { w: W, h: H, format: HDR, label: 'history 0' }), target(d, { w: W, h: H, format: HDR, label: 'history 1' })] }; this.reset = true;
+    // Mobile samples the world at level 0. The windscreen has its own mip chain.
+    // Keep the intermediate HDR target only for the two-pass desktop shutter.
+    const intermediate = this.compact ? {} : { blurA: target(d, { w: W, h: H, format: HDR, label: 'blur a' }) };
+    this.film?.resize(W, H, W, H); this.t = { ...inner(), motion: target(d, { w: W, h: H, format: HDR, label: 'motion' }), ...intermediate, world: target(d, { w: W, h: H, format: HDR, mips: this.compact ? 1 : 6, label: 'world' }), hist: [target(d, { w: W, h: H, format: HDR, label: 'history 0' }), target(d, { w: W, h: H, format: HDR, label: 'history 1' })] }; this.reset = true;
   }
 
   /** Uniforms of the frame and of the main view. */
@@ -128,10 +133,15 @@ export class Renderer {
     // relative to the cameras: prev = step * (rel + cam) - camPrev
     const cam = view.pos, f = new Float32Array(40), put = (at: number, now: Mat4, was: Mat4) => { mat4.mul(step, was, mat4.invert(inv, now)); f.set(step, at); for (let k = 0; k < 3; k++) f[at + 12 + k] = step[k] * cam[0] + step[4 + k] * cam[1] + step[8 + k] * cam[2] + step[12 + k] - (cam[k] - view.f[68 + k]); mat4.copy(was, now); }; f[0] = this.reset ? 1 : 0; f[1] = this.opt.scale < .95 ? 1.6 : 2.4; f[2] = this.opt.width; f[3] = this.opt.height; put(4, i.car, this.carPrev); if (g) { if (!this.ghostSeen) mat4.copy(this.ghostPrev, g.car); put(20, g.car, this.ghostPrev); } this.ghostSeen = !!g; this.gpu.queue.writeBuffer(this.taaBuf, 0, f); this.reset = false;
     this.fullscreen(enc, 'taa', [v(t.hist[a]), v(t.motion)], this.bind('taa' + a, this.taaLayout, [v(t.fogged), v(t.depth), v(t.hist[1 - a]), this.taaBuf]));
-    const sh = i.dt > 0 ? i.shutter / Math.max(i.dt, 1 / 240) : 0; this.gpu.queue.writeBuffer(this.mbBuf[0], 0, new Float32Array([sh, 9, 0, .12])); this.gpu.queue.writeBuffer(this.mbBuf[1], 0, new Float32Array([sh, 5, 1, .12]));
-    this.fullscreen(enc, 'blur', [v(t.blurA)], this.bind('mb' + a, this.mbLayout, [v(t.hist[a]), v(t.motion), this.mbBuf[0]]), this.main.slot, 'clear', 'blur wide'); this.fullscreen(enc, 'blur', [v(t.world)], this.bind('mb2', this.mbLayout, [v(t.blurA), v(t.motion), this.mbBuf[1]]), this.main.slot, 'clear', 'blur fine');
+    const sh = i.dt > 0 ? i.shutter / Math.max(i.dt, 1 / 240) : 0;
+    this.gpu.queue.writeBuffer(this.mbBuf[0], 0, new Float32Array([sh, t.blurA ? 9 : 5, 0, .12]));
+    this.fullscreen(enc, 'blur', [v(t.blurA ?? t.world)], this.bind('mb' + a, this.mbLayout, [v(t.hist[a]), v(t.motion), this.mbBuf[0]]), this.main.slot, 'clear', 'blur wide');
+    if (t.blurA) {
+      this.gpu.queue.writeBuffer(this.mbBuf[1], 0, new Float32Array([sh, 5, 1, .12]));
+      this.fullscreen(enc, 'blur', [v(t.world)], this.bind('mb2', this.mbLayout, [v(t.blurA), v(t.motion), this.mbBuf[1]]), this.main.slot, 'clear', 'blur fine');
+    }
     if (!i.cockpit || !this.car.car.sets.size) for (const f of this.over) f(enc, i, t.world, null);
-    for (let m = 1; m < 6; m++) this.fullscreen(enc, 'down', [v(t.world, m)], this.bind('down' + m, this.pass1, [v(t.world, m - 1), v(t.depth), v(this.noise)]), this.main.slot, 'clear', 'down');
+    for (let m = 1; m < t.world.mipLevelCount; m++) this.fullscreen(enc, 'down', [v(t.world, m)], this.bind('down' + m, this.pass1, [v(t.world, m - 1), v(t.depth), v(this.noise)]), this.main.slot, 'clear', 'down');
   }
   /** The whole frame, to the canvas. */
   render(i: FrameInput, out: GPUTextureView) { const enc = this.gpu.device.createCommandEncoder(); this.timer.begin(); this.prepare(i); this.car.prepare(i); this.world(enc, i); const hdr = this.hdr = this.car.encode(enc, i, this.t.world); if (this.film && this.useFilm) { const look = i.look ?? (i.cockpit ? HERO : OUTSIDE); if (i.cut) this.film.cut(); this.film.render(enc, hdr.createView({ baseMipLevel: 0, mipLevelCount: 1 }), out, { ...look, grain: look.grain * (i.grain ?? 1), autoExposure: i.autoExposure ?? 1, time: i.time, frame: this.frame, dt: i.dt }); } else this.show(enc, hdr, out); const done = this.timer.end(enc); this.gpu.queue.submit([enc.finish()]); done(); }

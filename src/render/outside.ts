@@ -18,7 +18,7 @@ export const ARCH = .1;
 const TIP = [.4125, -1.99, .33];
 
 export class Outside implements WorldPart {
-  readonly name = 'outside'; private layout: GPUBindGroupLayout; private shade!: GPURenderPipeline; private air!: GPURenderPipeline; private group!: GPUBindGroup; private bound: GPUTexture | null = null; private box = [0, 0, 0, 0]; private uniform: GPUBuffer; private data = new Float32Array(16); private pops: { t: number; size: number }[] = []; private wheelLayout: GPUBindGroupLayout; private wheelPipe!: GPURenderPipeline; private wheelGroup!: GPUBindGroup; private wheelBound: GPUTexture | null = null; private wheelData = new Float32Array(32); private wheelBuf: GPUBuffer;
+  readonly name = 'outside'; private layout: GPUBindGroupLayout; private shade!: GPURenderPipeline; private air!: GPURenderPipeline; private group!: GPUBindGroup; private bound: GPUTexture | null = null; private box = [0, 0, 0, 0]; private uniform: GPUBuffer; private data = new Float32Array(16); private pops: { t: number; size: number }[] = []; private wheelLayout: GPUBindGroupLayout; private wheelPipe!: GPURenderPipeline; private wheelGroups: GPUBindGroup[] = []; private wheelBound: GPUTexture | null = null; private wheelData = new Float32Array(32); private wheelBuf: GPUBuffer;
   /** shade: the pass that darkens the finished picture, only as long as the ground does not ask beside_sky() itself; tracks: only when the ground reads them */
   readonly options = { shade: !GROUND_CODE.includes('beside_sky('), glow: true, wheels: true, tracks: GROUND_CODE.includes('tyre_tracks(') };
   /** length of the exhaust flame at this moment, metres */
@@ -67,8 +67,15 @@ export class Outside implements WorldPart {
   private spin(enc: GPUCommandEncoder, i: FrameInput, picture: GPUTexture) {
     const R = this.R, t = R.t, s = i.state, w = this.wheelData; if (i.cockpit || !s || !this.options.wheels || i.shutter <= 0) return; let any = false;
     for (let k = 0; k < 4; k++) { const q = s.wheels[k], a = k < 2 ? q.steer : 0, turn = q.spinVel * i.shutter; w.set([k & 1 ? .78 : -.78, k < 2 ? 1.23 : -1.23, .325 + Math.min(q.heave, ARCH), turn, Math.cos(a), -Math.sin(a), 0, 0], k * 8); if (Math.abs(turn) > .015) any = true; } if (!any) return;
-    if (this.wheelBound !== t.depth) { this.wheelGroup = R.gpu.device.createBindGroup({ layout: this.wheelLayout, entries: [{ binding: 0, resource: t.depth.createView() }, { binding: 1, resource: t.blurA.createView() }, { binding: 2, resource: { buffer: this.wheelBuf } }] }); this.wheelBound = t.depth; } R.gpu.queue.writeBuffer(this.wheelBuf, 0, w);
-    const p = enc.beginRenderPass({ label: 'wheels in motion', colorAttachments: [{ view: picture.createView({ baseMipLevel: 0, mipLevelCount: 1 }), loadOp: 'load', storeOp: 'store' }], timestampWrites: R.timer.pass('wheels in motion') }); p.setPipeline(this.wheelPipe); p.setBindGroup(0, R.group, [R.main.slot * VIEW_BYTES]); p.setBindGroup(1, this.wheelGroup);
+    // With a single shutter pass the output is also the render target here.
+    // Read this frame's resolved history instead, caching both ping-pong bindings.
+    if (this.wheelBound !== t.depth) { this.wheelGroups.length = 0; this.wheelBound = t.depth; }
+    const slot = t.blurA ? 0 : R.frame & 1;
+    const wheelGroup = this.wheelGroups[slot] ??= R.gpu.device.createBindGroup({ layout: this.wheelLayout, entries: [
+      { binding: 0, resource: t.depth.createView() }, { binding: 1, resource: (t.blurA ?? t.hist[slot]).createView() }, { binding: 2, resource: { buffer: this.wheelBuf } },
+    ] });
+    R.gpu.queue.writeBuffer(this.wheelBuf, 0, w);
+    const p = enc.beginRenderPass({ label: 'wheels in motion', colorAttachments: [{ view: picture.createView({ baseMipLevel: 0, mipLevelCount: 1 }), loadOp: 'load', storeOp: 'store' }], timestampWrites: R.timer.pass('wheels in motion') }); p.setPipeline(this.wheelPipe); p.setBindGroup(0, R.group, [R.main.slot * VIEW_BYTES]); p.setBindGroup(1, wheelGroup);
     for (let k = 0; k < 4; k++) { const x = w[k * 8], y = w[k * 8 + 1], z = w[k * 8 + 2], r = .34, b = .13 + .34 * Math.abs(w[k * 8 + 5]); if (Math.abs(w[k * 8 + 3]) < .015 || !this.covers(i, [x - b, y - r, z - r], [x + b, y + r, z + r], picture.width, picture.height)) continue; const [a, c, f, g] = this.box; p.setScissorRect(a, c, f, g); p.draw(3, 1, 0, k); }
     p.end();
   }

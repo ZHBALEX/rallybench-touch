@@ -5,6 +5,7 @@ import type { Loader } from '../core/loader';
 import type { Pack } from '../core/pack';
 import { DEPTH, HDR, depthState, entry, layoutOf } from './layouts';
 import type { Textures } from '../core/textures';
+import { isPhone, mobileRender } from '../core/texture-budget';
 import cullCode from './wgsl/scatter_cull.wgsl?raw';
 import vegCode from './wgsl/scatter.wgsl?raw';
 import shadeCode from './wgsl/scatter_shade.wgsl?raw';
@@ -20,12 +21,22 @@ export interface ViewOptions { name: string; lodMin: number; lodMax: number; max
 interface Bucket { variant: number; /** levels of detail that use it: the coarsest one also stands in for missing ones */ lods: number[]; part: PartMeta; base: number; cap: number }
 const RANGE = 256, STRIDE = 36, VARY = { tint0: [1.11, 1.01, .94], tint1: [.89, .99, 1.06], bright: [.82, 1.18] };
 
+// Reuse the normal distance fade and stable instance thinning in the plant
+// shaders. Keep the entire tree line and roadside obstacles at every tier.
+function plantRange(name: string, phone: boolean): number {
+  if (name.startsWith('litter_') || /^(stick|stone|leaf)$/.test(name)) return phone ? 28 : 40;
+  if (name === 'moss' || name === 'grass_short') return phone ? 40 : 60;
+  return phone ? 72 : 96;
+}
+
 export class ScatterView {
   args!: GPUBuffer; list!: GPUBuffer; draw!: GPUBindGroup; cull: GPUBindGroup | null = null; maskTexture: GPUTexture | null = null; bundle: GPURenderBundle | null = null; ranges!: GPUBuffer; readonly rangeData = new ArrayBuffer(RANGE * 256); count = 0;
   constructor(readonly o: ViewOptions) {}
 }
 
 export class Scatter {
+  private readonly compact = mobileRender();
+  private readonly phone = this.compact && isPhone();
   private vb!: GPUBuffer; private ib!: GPUBuffer; private inst!: GPUBuffer; private sd!: GPUBuffer; private variantBuf!: GPUBuffer; private partBuf!: GPUBuffer; private buckets: Bucket[] = []; private listSize = 0; private argsInit!: Uint32Array; private zero!: GPUBuffer;
   private cullLayout: GPUBindGroupLayout; private drawLayout: GPUBindGroupLayout; private matLayout: GPUBindGroupLayout; private cullPipe!: GPUComputePipeline; private finishPipe!: GPUComputePipeline; private material!: GPUBindGroup; private white: GPUTexture;
   private classes: { name: string; maxDist: number; cells: { first: number; count: number; x: number; y: number; r: number }[] }[] = []; readonly views: ScatterView[] = []; instances = 0; private pipes = new Map<string, GPURenderPipeline>();
@@ -54,8 +65,21 @@ export class Scatter {
     // the largest number of instances of a shape that can be near the camera at the same time
     const near = names.map(() => 0), RAD = 27; for (const c of sc.meta.classes) { const cells = c.cell.length - 1, per = names.map(() => new Uint32Array(cells)); for (let k = 0; k < cells; k++) for (let i = c.cell[k]; i < c.cell[k + 1]; i++) per[word[i * 4 + 3] >>> 24][k]++; per.forEach((p, v) => { let m = 0; for (let k = 0; k < cells; k++) { let s = 0; for (let q = Math.max(0, k - RAD); q <= Math.min(cells - 1, k + RAD); q++) s += p[q]; m = Math.max(m, s); } near[v] = Math.max(near[v], m); }); }
     let base = 0, missing = 0; names.forEach((name, v) => {
-      const m = metas[v], o = v * STRIDE; if (!m) { missing++; vf[o + 21] = 0; return; } const u = m.lods.map(l => l.until), last = m.lods.length - 1, tree = m.impostor != null, far = this.maxDist[sc.meta.classes[cls[v]].name] ?? m.far ?? u[last] ?? 100, tone = m.vary ?? VARY;
-      vf.set([...m.lo, m.radius, ...m.size, m.height, last > 0 ? u[0] : 1e9, last > 1 ? u[1] : 1e9, tree || last > 2 ? u[2] : 1e9, !tree && last > 3 ? u[3] : 1e9], o); vf.set([cls[v], tree ? Math.max(far, 1e3) : far, m.impostor ?? -1, sc.meta.tilt?.[v] ?? .04, ...tone.tint0, m.thin ?? 0, ...tone.tint1, 0, ...tone.bright, 0, 0], o + 20);
+      const m = metas[v], o = v * STRIDE; if (!m) { missing++; vf[o + 21] = 0; return; }
+      const u = m.lods.map(l => l.until), last = m.lods.length - 1, tree = m.impostor != null, tone = m.vary ?? VARY;
+      const group = sc.meta.classes[cls[v]].name;
+      let far = this.maxDist[group] ?? m.far ?? u[last] ?? 100, thin = m.thin ?? 0;
+      if (this.compact) {
+        // Switch directly from the middle tree mesh to the eight-angle atlas.
+        // The crude shadow-only LOD stays out of the main view.
+        const factor = tree ? (this.phone ? .85 : .94) : (this.phone ? .76 : .9);
+        for (let i = 0; i < u.length; i++) u[i] *= factor;
+        if (thin > 0 || group.startsWith('litter_')) {
+          far = Math.min(far, plantRange(group, this.phone));
+          thin = Math.min(thin, this.phone ? 26 : 40);
+        }
+      }
+      vf.set([...m.lo, m.radius, ...m.size, m.height, last > 0 ? u[0] : 1e9, last > 1 ? u[1] : 1e9, tree || last > 2 ? u[2] : 1e9, !tree && last > 3 ? u[3] : 1e9], o); vf.set([cls[v], tree ? Math.max(far, 1e3) : far, m.impostor ?? -1, sc.meta.tilt?.[v] ?? .04, ...tone.tint0, thin, ...tone.tint1, 0, ...tone.bright, 0, 0], o + 20);
       for (let l = 0; l < 4; l++) {
         if (l < 3 && l > last) { vu[o + 12 + l] = vu[o + 12 + last]; vu[o + 16 + l] = vu[o + 16 + last]; for (let k = 0; k < vu[o + 16 + last]; k++) this.buckets[vu[o + 12 + last] + k].lods.push(l); continue; }
         const parts = l < 3 ? m.lods[l].parts : tree ? [{ mat: 'impostor' as Mat, zlo: 0, zhi: m.height, first: 0, count: 6 }] : m.lods[3]?.parts ?? []; vu[o + 12 + l] = this.buckets.length; vu[o + 16 + l] = parts.length;
@@ -85,7 +109,21 @@ export class Scatter {
     this.material = d.createBindGroup({ layout: this.matLayout, entries: [{ binding: 0, resource: arr(bb) }, { binding: 1, resource: arr(bn) }, { binding: 2, resource: arr(ib) }, { binding: 3, resource: arr(inr) }, { binding: 4, resource: arr(ia) }, { binding: 5, resource: { buffer: bufferOf(d, f, GPUBufferUsage.STORAGE) } }] });
   }
 
-  addView(o: ViewOptions): ScatterView { const v = new ScatterView(o); this.views.push(v); if (this.vb) this.setup(v); return v; }
+  addView(o: ViewOptions): ScatterView {
+    if (this.compact) {
+      // The mobile pack omits the closest geometry. Apply the same floor
+      // to the development server's full pack and to indirect draw bundles.
+      o.lodMin = Math.max(o.lodMin, 1);
+      o.minSize = Math.max(o.minSize, this.phone ? .0019 : .0015);
+      if (o.name === 'cube' || o.name === 'mirror') {
+        const accepts = o.classes;
+        o.classes = name => (!accepts || accepts(name)) && !/^(fern|bracken|berry|heather|grass_.*|sedge)$/.test(name);
+        o.lodMin = 2;
+        o.small = 4;
+      }
+    }
+    const v = new ScatterView(o); this.views.push(v); if (this.vb) this.setup(v); return v;
+  }
 
   private setup(v: ScatterView) {
     const d = this.gpu.device, U = GPUBufferUsage; v.args = d.createBuffer({ size: this.argsInit.byteLength, usage: U.STORAGE | U.INDIRECT | U.COPY_DST | U.COPY_SRC, label: v.o.name + ' args' }); v.list = d.createBuffer({ size: Math.max(16, this.listSize * 4), usage: U.STORAGE, label: v.o.name + ' list' }); v.ranges = d.createBuffer({ size: v.rangeData.byteLength, usage: U.UNIFORM | U.COPY_DST });

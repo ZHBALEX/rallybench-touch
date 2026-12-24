@@ -1,6 +1,7 @@
 /** The rows of the settings page, and the place where the settings are kept between visits. */
 import { DEFAULT_SETTINGS, type Settings } from '../types';
 import { clamp } from './format';
+import { mobileRender } from '../core/texture-budget';
 
 const KEY = 'trollvei84.settings';
 /** Graphics and sharpness follow from the measurement at the start until somebody chooses them. Before that they are not kept: a visit while the computer was busy would set them for good. The first version kept them with every other change (no `v` in the entry); of those only what the measurement cannot have chosen counts. */
@@ -27,7 +28,7 @@ const percent = (v: number) => v < .005 ? 'Off' : Math.round(v * 100) + ' %';
 
 export const ROWS: Row[] = [
   choice('quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'Forest, reflections and light. High is the look of the film.', 'Picture'),
-  choice('maxPixels', 'Sharpness', [[1280, '1280 px'], [1600, '1600 px'], [1920, '1920 px'], [2560, '2560 px'], [3840, '3840 px']], 'Longest side of the rendered picture. The first thing to lower on a weak graphics card.'),
+  choice('maxPixels', 'Sharpness', mobileRender() ? [[720, '720 px'], [960, '960 px'], [1152, '1152 px'], [1280, '1280 px']] : [[1280, '1280 px'], [1600, '1600 px'], [1920, '1920 px'], [2560, '2560 px'], [3840, '3840 px']], 'Longest side of the rendered picture. The first thing to lower on a weak graphics card.'),
   scale('motionBlur', 'Motion blur', 0, 1, .1, percent, '100 % is the open shutter of the film camera.'),
   scale('grain', 'Film grain', 0, 1, .1, percent, 'Grain of the film stock.'),
   scale('fov', 'Field of view', 50, 90, 2, v => v + '°', 'The camera of the film has 66°.'),
@@ -41,6 +42,11 @@ export const ROWS: Row[] = [
   scale('engineVolume', 'Engine', 0, 1, .1, percent, 'Engine, turbo, gearbox.'),
   scale('effectsVolume', 'Road and rain', 0, 1, .1, percent, 'Tyres, stones, water, wiper.'),
 ];
+
+if (mobileRender()) {
+  ROWS.splice(2, 0, choice('frameLimit', 'Frame limit', [[30, '30 FPS'], [60, '60 FPS'], [0, 'Auto']],
+    '60 FPS targets smooth driving. 30 FPS saves power. Auto follows the display and available GPU time.'));
+}
 
 /** One step to the left or right; choices stop at the ends. */
 export function change(s: Settings, r: Row, dir: number): Settings {

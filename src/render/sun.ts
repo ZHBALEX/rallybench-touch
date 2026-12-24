@@ -20,7 +20,8 @@ interface Box { box: Four; vol: Four; height: Four; ground?: Four }
 interface BakedSun { name: string; azimuth: number; elevation: number; dir: number[]; right: number[]; ahead: number[]; fine: Box; wide: Box; mean: Box }
 interface SunMeta { layers: number; step: number; look: number; volume: { size: [number, number, number]; file: string; columns: number }; ground: { size: [number, number]; file: string }; height: [number, number]; suns: BakedSun[] }
 
-const AIR: GPUTextureFormat = 'rg16float', GRAY: GPUTextureFormat = 'r8unorm', RAD = Math.PI / 180, CAR_MAP = 1024;
+import { mobileShadowSide } from '../core/texture-budget';
+const AIR: GPUTextureFormat = 'rg16float', GRAY: GPUTextureFormat = 'r8unorm', RAD = Math.PI / 180, CAR_MAP = mobileShadowSide / 2;
 /** Light camera of CarLayer.prepare (cabin.ts): looks at this point of the car (metres in car space) from 6 m away, picture 5.2 m wide, depth from 3 to 9 m. */
 const CAR = { at: [0, .1, .75], from: 6, half: 2.6, near: 3, far: 9 };
 

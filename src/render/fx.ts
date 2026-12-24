@@ -6,6 +6,7 @@
  * src/fx/emit.ts makes a short list of jobs out of the state of the car, compute shaders make drops and mist out of it, move and light them, and two passes draw them over the finished picture of the world
  * (after anti-aliasing and motion blur, which would wash out drops that are thinner than a pixel; edges and motion blur of their own).
  */
+import { isPhone, mobileRender } from '../core/texture-budget';
 import { shader, target } from '../core/gpu';
 import type { Loader } from '../core/loader';
 import { AMOUNT, DROP_JOBS, Emitter, JOB, MOMENTS, SLOT, SLOTS, STRIPS } from '../fx/emit';
@@ -28,7 +29,13 @@ import type { FrameInput } from './parts';
 import type { Renderer } from './renderer';
 import { SHARED } from './shared';
 
-const DROPS = 65536, PUFFS = 16384, STREAKS = 163840, DROP_LIFE = 1.6, PUFF_LIFE = 2.7, WHERE: GPUTextureFormat = 'rg16float', LOW = 6, PATTERN = 1024, FOLDS = 256, ROWS = 24, RAIN = 9000;
+// Carry the exact ring sizes into WGSL: birth and move use size - 1 as a mask.
+const mobile = mobileRender(), phone = mobile && isPhone();
+const DROPS = mobile ? 32768 : 65536, PUFFS = mobile ? 8192 : 16384, STREAKS = mobile ? 81920 : 163840;
+const limits = `const DROPS = ${DROPS}u; const PUFFS = ${PUFFS}u; const STREAKS = ${STREAKS}u;`;
+// Emitter scales the area represented by each parcel to keep the spray visible.
+const maxRoom = mobile ? .5 : 1;
+const DROP_LIFE = 1.6, PUFF_LIFE = 2.7, WHERE: GPUTextureFormat = 'rg16float', LOW = phone ? 7 : 6, PATTERN = 1024, FOLDS = 256, ROWS = 24, RAIN = 9000;
 
 /** Remembers how many things were born until when, so only the living part of a ring is looked at. */
 class Ring {
@@ -59,7 +66,7 @@ export class Effects {
     const drops = buf('fx drops', DROPS * 64, U.STORAGE), puffs = buf('fx mist', PUFFS * 64, U.STORAGE); this.streaks = buf('fx streaks', STREAKS * 48, U.STORAGE); this.blobs = buf('fx blobs', PUFFS * 48, U.STORAGE); this.slots = buf('fx wheels', SLOTS * SLOT * 4, U.STORAGE | U.COPY_DST); this.strips = buf('fx sheets', STRIPS * 4, U.STORAGE | U.COPY_DST); this.none = target(d, { w: 1, h: 1, format: DEPTH, label: 'fx no bonnet' }); this.cloudList = buf('fx clouds', CLOUDS * CLOUD * 4, U.STORAGE | U.COPY_DST);
     this.birthLayout = layoutOf(R.gpu, 'fx birth', [uni(0, false, 4), sto(1, 4), rw(2), rw(3)]); const moveLayout = layoutOf(R.gpu, 'fx move', [uni(0, false, 4), sto(1, 4), rw(2), rw(3), rw(4), rw(5), rw(6)]); this.drawLayout = layoutOf(R.gpu, 'fx draw', [uni(0, false, 3), sto(1, 1), sto(2, 1), tex(3, 'depth', '2d', 2), tex(4, 'depth', '2d', 2), tex(5, 'float', '2d', 3), tex(6, 'float', '2d', 3), tex(7, 'float', '2d', 2), entry.smp(8), sto(9, 1), sto(10, 1), tex(11, 'float', '2d', 2), tex(12, 'float', '2d', 2)]);
     const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } }); this.birth = d.createBindGroup({ label: 'fx birth', layout: this.birthLayout, entries: [b(0, this.uniform), b(1, this.jobs), b(2, drops), b(3, puffs)] }); this.compute = d.createBindGroup({ label: 'fx move', layout: moveLayout, entries: [b(0, this.uniform), b(1, this.cloudList), b(2, drops), b(3, puffs), b(4, this.streaks), b(5, this.blobs), b(6, this.args)] });
-    const head = `${SHARED}\n${commonCode}\n`, mb = shader(d, head + birthCode, 'fx birth'), mm = shader(d, `${head}${lightCode}\n${moveCode}\n${cloudCode}`, 'fx move'), md = shader(d, `${head}${lightCode}\n${drawCode}\n${sheetCode}\n${rainCode}\n${flameCode}\n${steamCode}`, 'fx draw'), lay = (l: GPUBindGroupLayout) => d.createPipelineLayout({ bindGroupLayouts: [R.frameLayout, l] });
+    const head = `${SHARED}\n${limits}\n${commonCode}\n`, mb = shader(d, head + birthCode, 'fx birth'), mm = shader(d, `${head}${lightCode}\n${moveCode}\n${cloudCode}`, 'fx move'), md = shader(d, `${head}${lightCode}\n${drawCode}\n${sheetCode}\n${rainCode}\n${flameCode}\n${steamCode}`, 'fx draw'), lay = (l: GPUBindGroupLayout) => d.createPipelineLayout({ bindGroupLayouts: [R.frameLayout, l] });
     const c = (module: GPUShaderModule, entryPoint: string, l: GPUBindGroupLayout) => d.createComputePipelineAsync({ label: entryPoint, layout: lay(l), compute: { module, entryPoint } }), one = (dstFactor: GPUBlendFactor): GPUBlendComponent => ({ srcFactor: 'one', dstFactor });
     const draw = (vertex: string, fragment: string, targets: GPUColorTargetState[], topology: GPUPrimitiveTopology) => d.createRenderPipelineAsync({ label: fragment, layout: lay(this.drawLayout), vertex: { module: md, entryPoint: vertex }, fragment: { module: md, entryPoint: fragment, targets }, primitive: { topology } }), sum = { color: one('one'), alpha: one('one') };
     const over = (color: GPUBlendFactor): GPUColorTargetState => ({ format: HDR, writeMask: 7, blend: { color: one(color), alpha: one('one') } });
@@ -84,7 +91,7 @@ export class Effects {
 
   /** Before the world is drawn: what is new, where is everything now, the picture of the mist. Nothing of this needs the world, so the graphics card can do it beside other work. */
   private early(enc: GPUCommandEncoder, i: FrameInput) {
-    const R = this.R, q = R.gpu.queue, e = this.emit; this.busy = false; for (const t of this.old.splice(0)) t.destroy(); if (!i.state) return; e.room = Math.min(1, (i.lodScale || 1) ** -1.5); e.step(i); if (e.fresh) { this.drops.clear(); this.puffs.clear(); }
+    const R = this.R, q = R.gpu.queue, e = this.emit; this.busy = false; for (const t of this.old.splice(0)) t.destroy(); if (!i.state) return; e.room = Math.min(maxRoom, (i.lodScale || 1) ** -1.5); e.step(i); if (e.fresh) { this.drops.clear(); this.puffs.clear(); }
     const D = this.alive = this.drops.add(e.now, e.drops), P = this.fog = this.puffs.add(e.now, e.puffs), rain = this.rain = this.skip & 4 ? 0 : Math.round(RAIN * e.room * Math.min(1, i.rain * 1.25)), clouds = this.smoke(i); if (!D[2] && !P[2] && !e.stripCount && !rain && !clouds && !this.clouds?.steam.n) return; this.busy = true;
     if (e.dropJobs) q.writeBuffer(this.jobs, 0, e.f, 0, e.dropJobs * JOB); if (e.puffJobs) q.writeBuffer(this.jobs, DROP_JOBS * JOB * 4, e.f, DROP_JOBS * JOB, e.puffJobs * JOB); q.writeBuffer(this.args, 0, new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0]));
     if (e.stripCount) q.writeBuffer(this.strips, 0, e.strips, 0, e.stripCount); const all = e.fresh1 - e.fresh0 >= MOMENTS || e.fresh; if (all) q.writeBuffer(this.slots, 0, e.slots); else { const a = (e.fresh0 + 1) % MOMENTS, n = e.fresh1 - e.fresh0, n0 = Math.min(n, MOMENTS - a), w = 4 * SLOT; if (n0 > 0) q.writeBuffer(this.slots, a * w * 4, e.slots, a * w, n0 * w); if (n > n0) q.writeBuffer(this.slots, 0, e.slots, 0, (n - n0) * w); q.writeBuffer(this.slots, MOMENTS * w * 4, e.slots, MOMENTS * w, w); }

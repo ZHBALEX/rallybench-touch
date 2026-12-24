@@ -9,7 +9,7 @@ import { Loader } from '../core/loader';
 interface Item { path: string; bytes: number; hash: string; /** cut into so many pieces: path.0, path.1 … */ parts?: number }
 interface List { /** size of a piece */ part: number; files: Item[] }
 
-import { touchMode } from '../core/texture-budget';
+import { mobileRender, touchMode } from '../core/texture-budget';
 const STORE = 'rallybench-touch', LANES = touchMode() ? 4 : 8;
 /** The film look, the rain and the pages of the interface fetch their few files by themselves. */
 const OWN = /^(grade|rain|ui)\//;
@@ -25,7 +25,12 @@ export class Files extends Loader {
 
   override async init() {
     let list: List; try { const r = await fetch(this.base + 'manifest.json', { cache: 'no-cache' }); if (!r.ok) return; list = await r.json() as List; } catch { return; }
-    this.part = list.part; this.items = list.files.filter(q => !OWN.test(q.path)); for (const q of this.items) { this.byPath.set(q.path, q); this.all += q.bytes; } await this.open();
+    // Select exactly one geometry pack before filling the prefetch queue.
+    // Match by its actual path for chunking and cache keys. A Vite dev tree or
+    // older manifest still works with only the full geometry pack available.
+    const compact = mobileRender() && list.files.some(q => q.path === 'veg/veg-mobile.pack');
+    const skip = compact ? 'veg/veg.pack' : 'veg/veg-mobile.pack';
+    this.part = list.part; this.items = list.files.filter(q => !OWN.test(q.path) && q.path !== skip); for (const q of this.items) { this.byPath.set(q.path, q); this.all += q.bytes; } await this.open();
     this.queue = [...this.items].sort((a, b) => rank(a.path) - rank(b.path)); for (const q of this.queue) { const p = new Promise<void>(ok => this.go.set(q.path, ok)).then(() => this.load(q)); p.catch(() => { /* whoever asks for the file hears of it */ }); this.here.set(q.path, p); } for (let i = 0; i < LANES; i++) this.next();
   }
   override get total() { return this.all; }
@@ -37,6 +42,7 @@ export class Files extends Loader {
 
   override bytes(path: string): Promise<Uint8Array> {
     // not in the list: it does not exist. Asking would be wrong, some web hosts answer with the start page
+    if (path === 'veg/veg.pack' && this.byPath.has('veg/veg-mobile.pack')) path = 'veg/veg-mobile.pack';
     const q = this.byPath.get(path); if (!q) return this.all && !OWN.test(path) ? Promise.reject(new Error(`404 ${this.base}${path}`)) : super.bytes(path); this.asked.add(path); let p = this.here.get(path);
     // whoever has the bytes keeps them, not this list; a second question reads the file from the store again
     if (p) { this.queue = this.queue.filter(x => x !== q); this.start(q); const drop = () => { this.here.delete(path); }; p.then(drop, drop); } else p = this.load(q); return p;

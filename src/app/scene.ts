@@ -1,4 +1,5 @@
 /** The picture side of the game: canvas, renderer and everything that hangs on it. The game and the still pictures of the film both draw through here. */
+import { mobileRender } from '../core/texture-budget';
 import type { HudState, Settings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import type { Gpu } from '../core/gpu';
@@ -39,6 +40,7 @@ export class Scene {
   readonly parts = new Map<string, any>();
   readonly missing: string[] = [];
   /** the display has to be drawn again */
+  private lastDisplay = -Infinity;
   private stale = true; private probe: FilmMoment | null = null;
 
   constructor(readonly gpu: Gpu, readonly canvas: HTMLCanvasElement, private track: Track, over: Overrides, private fixed: { w: number | null; h: number | null }) {
@@ -85,8 +87,15 @@ export class Scene {
 
   /** One picture. */
   draw(g: Moment, hud: HudState, st: Settings, time: number, dt: number, calm = false): FrameInput {
-    if (this.dash.draw(g.car, hud) || this.stale) { this.R.car.setScreen(this.dash.canvas); this.stale = false; }
-    const i = this.frame.build(g, st, time, dt, this.aspect, this.lod, calm); this.R.render(i, this.context.getCurrentTexture().createView()); return i;
+    const i = this.frame.build(g, st, time, dt, this.aspect, this.lod, calm);
+    // Avoid a canvas upload and five mip draws for the tiny in-car display
+    // when driving from outside. The screen-space speedometer stays live.
+    if (!mobileRender() || i.cockpit || this.stale || time < this.lastDisplay || time - this.lastDisplay >= .25) {
+      this.lastDisplay = time;
+      if (this.dash.draw(g.car, hud) || this.stale) { this.R.car.setScreen(this.dash.canvas); this.stale = false; }
+    }
+    this.R.render(i, this.context.getCurrentTexture().createView());
+    return i;
   }
   /** A new run or a jump of the car: the glass is as wet as it has to be there, the air behind the car is clear. */
   restart(g: Moment) { this.parts.get('rain')?.restart?.(g.weather.rain, g.car.speed); this.parts.get('fx')?.reset?.(); }

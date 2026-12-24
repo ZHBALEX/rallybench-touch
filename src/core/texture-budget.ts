@@ -9,6 +9,17 @@ export function touchMode(): boolean {
   );
 }
 
+// Pick the profile once so an orientation change cannot mix texture sizes
+// or geometry formats across already-created GPU resources.
+const compact = touchMode();
+export const mobileRender = () => compact;
+export function phoneScreen(agent: string, width: number, height: number) {
+  return /iPhone|iPod|Android.*Mobile/i.test(agent) || Math.min(width, height) < 600;
+}
+const handset = compact && typeof screen !== 'undefined' && phoneScreen(navigator.userAgent, screen.width, screen.height);
+export const isPhone = () => handset;
+export const mobileShadowSide = compact ? 1024 : 2048;
+
 /** Only regular textures with normalized UVs. The tree impostors and
  * lighting tables are addressed in source pixels and must stay intact. */
 export function mobileSide(label = '', bc = false): number {

@@ -100,6 +100,8 @@ export interface Settings {
   quality: Quality;
   /** output pixels per CSS pixel is limited so that the longer side stays below this */
   maxPixels: number;
+  /** Touch displays can trade frame rate for power consumption. */
+  frameLimit?: 0 | 30 | 60;
   /** 0 = off, 1 = shutter of the film */
   motionBlur: number;
   grain: number;

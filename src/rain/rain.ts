@@ -1,4 +1,5 @@
 /** Water on the windscreen: simulation of the drops, wiper, textures and bindings for the glass shader (glass.wgsl). docs/rain.md explains the whole. */
+import { isPhone, mobileRender } from '../core/texture-budget';
 import { BOX, SURFACE, SURFACE_WGSL, inset, planeOfSweep } from './surface';
 import { Wiper } from './wiper';
 import simCode from './sim.wgsl?raw';
@@ -17,7 +18,13 @@ export interface RainInput { dt: number; /** 0 … 1 */ rain: number; /** forwar
 export interface GlassView { pos: ArrayLike<number>; right: ArrayLike<number>; up: ArrayLike<number>; forward: ArrayLike<number>; tanX: number; tanY: number; width: number; height: number; envX?: ArrayLike<number>; envY?: ArrayLike<number>; envZ?: ArrayLike<number>; sunDir?: ArrayLike<number>; /** irradiance of the sun at normal incidence */ sunColor?: ArrayLike<number>; /** finished matrix from car space to clip space (reversed depth, jitter); WiperView takes it instead of making its own from the camera */ clip?: ArrayLike<number>; /** distance of the near plane, m (reversed depth = near / distance); default: that of the cabin, .04 */ near?: number }
 export interface RainOptions { /** places for drops */ drops?: number; /** texels across the pane; 2688 = 0.53 mm */ width?: number }
 
-const DROPS = 32768, SLOTS = 8, STEP = 256, RAINFALL = 512, BIRTH = 32, CELL = 6, RIDGE = 64, HDR: GPUTextureFormat = 'rgba16float', LEVELS = 5;
+// The two smaller atlases cover exactly the same pane. All contact and wipe
+// coordinates stay in millimetres, including the simulation's spatial grid.
+const mobile = mobileRender(), phone = mobile && isPhone();
+const beadPitch = mobile ? 5 : 4;
+const waterWidth = mobile ? 1792 : 2688;
+const lightSide = mobile ? 960 : 1920;
+const DROPS = phone ? 16384 : mobile ? 20480 : 32768, SLOTS = 8, STEP = 256, RAINFALL = 512, BIRTH = 32, CELL = 6, RIDGE = 64, HDR: GPUTextureFormat = 'rgba16float', LEVELS = 5;
 const [X0, Y0, X1, Y1] = BOX, SX = X1 - X0, SY = Y1 - Y0, TAU = Math.PI * 2;
 
 export class Random { constructor(public s: number) {} next() { let t = (this.s = (this.s + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; } int() { return (this.next() * 4294967296) >>> 0; } gauss() { return Math.sqrt(-2 * Math.log(1 - this.next())) * Math.cos(TAU * this.next()); } poisson(l: number) { if (l <= 0) return 0; if (l > 30) return Math.max(0, Math.round(l + Math.sqrt(l) * this.gauss())); const e = Math.exp(-l); let k = 0, q = 1; do { k++; q *= this.next(); } while (q > e); return k - 1; } }
@@ -34,7 +41,7 @@ export class Rain {
   private exposure = 0; private rnd: Random; private spray = 0; private spraySide = 0; private lastAngle: number; private debt = 0;
   private steps: GPUBuffer; private stepData = new ArrayBuffer(STEP * SLOTS); private falls: GPUBuffer; private fallData = new ArrayBuffer(SLOTS * RAINFALL * BIRTH); private P: GPUBuffer; private U: GPUBuffer; private uData = new Float32Array(48);
   private pipes: Record<string, GPUComputePipeline> = {}; private simGroup: GPUBindGroup; private splat!: Record<string, GPURenderPipeline>; private splatGroup: GPUBindGroup; private trackGroup: GPUBindGroup; private mipSteps: GPUBindGroup[] = []; private mipPipe: GPUComputePipeline; private counters: GPUBuffer; private readBuf: GPUBuffer; private reading = false; private sampler: GPUSampler; private grime: GPUTexture;
-  private behind: { key: GPUTextureView | null; open: GPUTextureView | null; w: number; h: number; tex: GPUTexture; groups: GPUBindGroup[]; sizes: number[][] } | null = null; private firstPipe: GPUComputePipeline; private downPipe: GPUComputePipeline; private bound = new WeakMap<GPUTextureView, WeakMap<GPUTextureView, GPUBindGroup>>(); private n: number; private streaks: { r: number; w: number; s: number; at: number; next: number }[] = []; private micro: [number, number, number] = [358, 204, 4];
+  private behind: { key: GPUTextureView | null; open: GPUTextureView | null; w: number; h: number; tex: GPUTexture; groups: GPUBindGroup[]; sizes: number[][] } | null = null; private firstPipe: GPUComputePipeline; private downPipe: GPUComputePipeline; private bound = new WeakMap<GPUTextureView, WeakMap<GPUTextureView, GPUBindGroup>>(); private n: number; private streaks: { r: number; w: number; s: number; at: number; next: number }[] = []; private micro: [number, number, number] = [Math.ceil(SX / beadPitch), Math.ceil(SY / beadPitch), beadPitch];
 
   static async create(device: GPUDevice, base = 'assets/', o: RainOptions = {}): Promise<Rain> { const r = new Rain(device, o); await Promise.all([r.compile(), r.windows(base)]); r.reset(); return r; }
 
@@ -43,7 +50,7 @@ export class Rain {
     const gw = Math.floor(SX / CELL) + 1, gh = Math.floor(SY / CELL) + 1, H = buf(n * 16, S.STORAGE, 'drops'), D = buf(n * 32, S.STORAGE, 'motion'), W = buf(n * 32, S.STORAGE, 'exchange'), head = buf(gw * gh * 4, S.STORAGE, 'cells'), idle = buf(n * 4 + 256, S.STORAGE, 'free places'), births = buf(1024 * BIRTH, S.STORAGE, 'births');
     this.counters = buf(512, S.STORAGE | S.COPY_SRC, 'counters'); this.readBuf = d.createBuffer({ size: 512, usage: S.MAP_READ | S.COPY_DST }); this.steps = buf(STEP * SLOTS, S.UNIFORM, 'steps'); this.falls = buf(SLOTS * RAINFALL * BIRTH, S.STORAGE, 'rainfall'); this.P = buf(64, S.UNIFORM, 'splat'); this.U = buf(this.uData.byteLength, S.UNIFORM, 'glass');
     this.store = { H, D, W, head, idle, births };
-    const w = (o.width ?? 2688) & ~31, h = Math.round(w * SY / SX / 32) * 32; this.water = d.createTexture({ label: 'rain water', size: [w, h], format: HDR, mipLevelCount: LEVELS, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING | T.STORAGE_BINDING | T.COPY_SRC | T.COPY_DST });
+    const w = (o.width ?? waterWidth) & ~31, h = Math.round(w * SY / SX / 32) * 32; this.water = d.createTexture({ label: 'rain water', size: [w, h], format: HDR, mipLevelCount: LEVELS, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING | T.STORAGE_BINDING | T.COPY_SRC | T.COPY_DST });
     this.field = d.createTexture({ label: 'rain field', size: [SX, SY], format: 'rg32float', usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING }); this.grime = d.createTexture({ label: 'glass grime', size: [SX, SY], format: 'rgba8unorm', usage: T.STORAGE_BINDING | T.TEXTURE_BINDING });
     this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
     // compute
@@ -162,7 +169,7 @@ export class Rain {
       (open = picture of the same size whose alpha tells where the world is, for example the world layer alone; default: `world` itself). Call before the glass pass, every frame. */
   prepare(enc: GPUCommandEncoder, world: GPUTextureView, w: number, h: number, open: GPUTextureView = world, stamp?: GPUComputePassTimestampWrites, stampDrops?: GPURenderPassTimestampWrites) {
     const d = this.d; let b = this.behind; if (!b || b.w !== w || b.h !== h) { b?.tex.destroy(); const W = Math.max(w >> 1, 1), H = Math.max(h >> 1, 1), levels = Math.floor(Math.log2(Math.min(W, H))) - 1, tex = d.createTexture({ label: 'behind the glass', size: [W, H], format: HDR, mipLevelCount: levels, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }); b = this.behind = { key: null, open: null, w, h, tex, groups: [], sizes: [] }; for (let i = 0; i < levels; i++) { b.sizes.push([Math.max(W >> i, 1), Math.max(H >> i, 1)]); if (i) b.groups[i] = this.level(tex, i); } this.bound = new WeakMap();
-      this.drops?.light.destroy(); this.drops?.sun.destroy(); const k = Math.min(1, 1920 / w), at = (format: GPUTextureFormat, label: string) => d.createTexture({ label, size: [Math.round(w * k), Math.round(h * k)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }), light = at(HDR, 'light in the drops'), sun = at('r16float', 'sun in the drops'); this.drops = { light, sun, views: [light.createView(), sun.createView()], group: null, cube: null }; }
+      this.drops?.light.destroy(); this.drops?.sun.destroy(); const k = Math.min(1, lightSide / (mobile ? Math.max(w, h) : w)), at = (format: GPUTextureFormat, label: string) => d.createTexture({ label, size: [Math.round(w * k), Math.round(h * k)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }), light = at(HDR, 'light in the drops'), sun = at('r16float', 'sun in the drops'); this.drops = { light, sun, views: [light.createView(), sun.createView()], group: null, cube: null }; }
     if (b.key !== world || b.open !== open) { b.key = world; b.open = open; b.groups[0] = d.createBindGroup({ layout: this.firstLayout, entries: [{ binding: 0, resource: world }, { binding: 2, resource: b.tex.createView({ mipLevelCount: 1 }) }, { binding: 3, resource: open }] }); }
     const c = enc.beginComputePass({ label: 'behind the glass', timestampWrites: stamp }); b.groups.forEach((g, i) => { c.setPipeline(i ? this.downPipe : this.firstPipe); c.setBindGroup(0, g); c.dispatchWorkgroups(Math.ceil(b!.sizes[i][0] / 8), Math.ceil(b!.sizes[i][1] / 8)); }); c.end();
     // the light in the drops; the surroundings are those of the last bind(), so the very first picture has none

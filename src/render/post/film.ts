@@ -4,6 +4,7 @@
  *    film.resize(w, h, outW, outH);                                      // size of the HDR picture, size of the canvas
  *    film.render(encoder, hdrView, canvasView, { ...HERO, time, frame, dt });
  */
+import { mobileRender } from '../../core/texture-budget';
 import { loadPack } from '../../core/pack';
 import common from './common.wgsl?raw';
 import light from './light.wgsl?raw';
@@ -53,7 +54,8 @@ export class FilmPost {
     this.ubo = b(UNIFORM, UBO | COPY_DST, 'numbers'); this.iris = b(32, STORAGE | COPY_SRC | COPY_DST, 'iris'); this.list = b((6 * 256 + 8) * 32, STORAGE, 'sparks'); this.todo = b(64, STORAGE | INDIRECT | COPY_DST, 'draw');
     this.lin = device.createSampler({ minFilter: 'linear', magFilter: 'linear' }); this.none = this.texture(1, 1, 'rgba8unorm', TEXTURE_BINDING | TEX_DST, 'no guide'); device.queue.writeTexture({ texture: this.none }, new Uint8Array([255, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);          // the brightness of the pixel itself
     if (timestamps && device.features.has('timestamp-query')) this.query = { set: device.createQuerySet({ type: 'timestamp', count: 2 * PASSES.length }), resolve: b(16 * PASSES.length, QUERY_RESOLVE | COPY_SRC, 'times') };
-    this.back = { buf: b(32 + 16 * PASSES.length, MAP_READ | COPY_DST, 'read back'), busy: false };
+    // Exposure lives in the GPU iris buffer. Copy it back only for diagnostics on a handheld.
+    if (timestamps || !mobileRender()) this.back = { buf: b(32 + 16 * PASSES.length, MAP_READ | COPY_DST, 'read back'), busy: false };
   }
 
   /** base = folder of the assets (contains grade/film.pack), outFormat = format of the view that render() draws into. */
@@ -74,7 +76,7 @@ export class FilmPost {
   private async build() {
     const d = this.device, m = (code: string, label: string) => d.createShaderModule({ code: common + code, label: `film ${label}` }), L = m(light, 'light'), S = m(flare, 'flare'), P = this.module = m(picture, 'picture');
     const compute = (module: GPUShaderModule, entryPoint: string) => d.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint }, label: `film ${entryPoint}` });
-    const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, names: [GPUShaderModule, string][] = [...['reduce', 'see', 'turn', 'guide_1', 'guide_2', 'guide_3', 'guide_4', 'expose', 'down', 'far', 'up'].map(n => [L, n] as [GPUShaderModule, string]), [S, 'gather'], [S, 'choose']];
+    const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, names: [GPUShaderModule, string][] = [...['reduce', 'see', 'turn', ...(this.quality ? ['guide_1', 'guide_2', 'guide_3', 'guide_4'] : []), 'expose', 'down', 'far', 'up'].map(n => [L, n] as [GPUShaderModule, string]), [S, 'gather'], [S, 'choose']];
     const [list, sprite] = await Promise.all([Promise.all(names.map(([x, n]) => compute(x, n))), d.createRenderPipelineAsync({ layout: 'auto', label: 'film sprites', vertex: { module: S, entryPoint: 'throw_sprite' }, fragment: { module: S, entryPoint: 'spark_light', targets: [{ format: HDR, blend: { color: add, alpha: add } }] } })]);
     this.pipes = Object.fromEntries(names.map(([, n], i) => [n, list[i]])); this.sprite = sprite; await this.full(true);
     const n = this.meta.lut.size; this.table = d.createTexture({ size: [n, n, n], dimension: '3d', format: HDR, usage: TEXTURE_BINDING | TEX_DST, label: 'film table' }); d.queue.writeTexture({ texture: this.table }, this.arrays.lut as BufferSource, { bytesPerRow: n * 8, rowsPerImage: n }, [n, n, n]);
