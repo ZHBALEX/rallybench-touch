@@ -1,0 +1,55 @@
+.road-touch #view {height:100dvh!important}
+#road-pad {
+  --pedal:clamp(62px,min(10.8vw,19vh),94px);
+  --left:max(16px,env(safe-area-inset-left));
+  --right:max(16px,env(safe-area-inset-right));
+  --base:max(17px,env(safe-area-inset-bottom));
+  --gap:10px;
+  position:fixed;inset:0;z-index:20;pointer-events:none;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+#road-pad button {
+  margin:0; padding:0; color:#fff9ec; background:#101817ad; border:1px solid #fffa;
+  position:absolute; width:46px; height:46px; bottom:var(--base);
+  pointer-events:auto; touch-action:none; -webkit-tap-highlight-color:transparent;
+  display:grid; place-content:center;justify-items:center;gap:2px;border-radius:50%;
+  font:700 10px/1.2 system-ui,sans-serif; box-shadow:0 3px 9px #0003;
+}
+#road-pad [hidden], #road-pad[data-mode="replay"] button:not([data-pad="pause"],[data-pad="camera"]) {display:none}
+#road-pad svg {fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round;width:23px}
+#road-pad [data-pad="throttle"], #road-pad [data-pad="brake"] {width:var(--pedal);height:var(--pedal)}
+#road-pad [data-pad="throttle"] {right:var(--right);background:#ffc327eb;color:#0b100f}
+#road-pad [data-pad="brake"] {right:calc(var(--right) + var(--gap) + var(--pedal))}
+#road-pad [data-pad="handbrake"] {right:calc(var(--right) + 2 * (var(--gap) + var(--pedal)));height:56px;width:56px}
+#road-pad [data-pad="steer"] {left:var(--left);width:clamp(170px,32vw,292px);height:clamp(54px,14vh,74px);border-radius:100px}
+#road-pad i {position:absolute;left:9%;right:9%;height:3px;top:49%;background:#fff9}
+#road-pad b {position:absolute;top:4%;height:92%;aspect-ratio:1;display:grid;place-items:center;
+  color:#151c1c;background:#ffc327;border-radius:50%;font:800 20px/1 system-ui;transform:translateX(var(--travel,0px))}
+#road-pad button:is(.pressed,:active):not([data-pad="steer"]) {background:#ffda6c;color:#111;border-color:white;transform:scale(.95)}
+#road-pad :is([data-pad="pause"],[data-pad="camera"],[data-pad="reset"]) {
+ top:max(env(safe-area-inset-top),10px);bottom:auto;width:44px;height:44px;border-radius:15px
+}
+#road-pad [data-pad="pause"] {right:var(--right)}
+#road-pad [data-pad="camera"] {right:calc(var(--right) + 53px)}
+#road-pad [data-pad="reset"] {right:calc(var(--right) + 106px)}
+#road-pad :is([data-pad="shiftUp"],[data-pad="shiftDown"]) {bottom:calc(var(--base) + var(--pedal) + 8px)}
+#road-pad [data-pad="shiftUp"] {right:var(--right)}
+#road-pad [data-pad="shiftDown"] {right:calc(var(--right) + 58px)}
+.road-touch .ui .hud .cluster {bottom:max(16px,env(safe-area-inset-bottom));right:50%;transform:translateX(50%) scale(.86);transform-origin:bottom}
+.road-touch .ui .hud .map {top:calc(max(10px,env(safe-area-inset-top)) + 51px);right:max(10px,env(safe-area-inset-right));transform:scale(.8);transform-origin:top right}
+.road-touch .ui .hud .stage {left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top))}
+.road-touch .ui:is([data-phase="drive"],[data-phase="countdown"]) .made {visibility:hidden}
+@media (max-width:740px) {
+ .road-touch .ui .hud .cluster {bottom:calc(max(17px,env(safe-area-inset-bottom)) + 78px);transform:translateX(50%) scale(.72)}
+}
+@media (orientation:portrait) {
+ #road-pad {--pedal:clamp(56px,16vw,82px);--gap:7px;--right:max(9px,env(safe-area-inset-right));--left:max(9px,env(safe-area-inset-left))}
+ #road-pad [data-pad="steer"] {width:46vw;height:var(--pedal)}
+ #road-pad [data-pad="handbrake"] {right:var(--right);bottom:calc(var(--base) + var(--pedal) + 10px)}
+ #road-pad [data-pad="shiftUp"] {right:calc(var(--right) + 64px)}
+ #road-pad [data-pad="shiftDown"] {right:calc(var(--right) + 116px)}
+ .road-touch .ui .hud .cluster {bottom:calc(max(17px,env(safe-area-inset-bottom)) + 149px)}
+}
+.road-touch .ui[data-input=touch] .side > header .touch {display:none}
+.road-touch .ui[data-input=touch] .menu.side > header::after {content:"Slide to steer · Hold brake to reverse";display:block;font-size:.245rem;line-height:1.4;color:var(--sign);margin-top:.14rem}
+html[lang=zh].road-touch .ui[data-input=touch] .menu.side > header::after {content:"滑动转向 · 长按刹车倒车"}

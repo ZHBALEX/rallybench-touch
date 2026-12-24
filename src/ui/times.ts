@@ -25,15 +25,18 @@ export class TimesPage {
   readonly name = 'besttimes'; readonly el: HTMLElement; private world = true; private tabs: HTMLButtonElement[]; private list = h('div', 'lines'); private rail = h('i', 'rail'); private own = h('div', 'own'); private foot = h('div', 'foot'); private about = h('span'); private note = h('p', 'none'); private lines: Line[] = []; private rows: HTMLElement[] = []; private at = 0; private board: Board | null; private asked = false;
 
   /** mark = the run that somebody has just driven */
-  constructor(private o: { map: StageMap | null; units: Units; mark: Entry | null; driver: Driver; scores: Scores; back: Node; close(): void }) {
+  constructor(private o: { localOnly?: boolean; map: StageMap | null; units: Units; mark: Entry | null; driver: Driver; scores: Scores; back: Node; close(): void }) {
     paper(document.documentElement); const tab = (t: string, world: boolean) => { const b = h('button', 'tab', t); b.type = 'button'; b.tabIndex = -1; b.addEventListener('click', () => this.show(world)); return b; };
-    this.tabs = [tab('World', true), tab('This computer', false)]; const table = h('div', 'table', h('div', 'line th', ...COLUMNS.map(c => h('span', '', c))), this.list, this.own, this.note, this.rail); this.list.addEventListener('scroll', () => this.scrolled());
-    this.el = h('section', 'page besttimes', h('div', 'tabs', ...this.tabs), h('div', 'paper sheet', h('header', '', h('div', '', h('h2', '', 'Best times'), h('p', '', this.about)), h('span', 'box', 'SS7')), table, this.foot), h('footer', 'hints', hint('↑ ↓', 'choose', 'Stick'), hint('← →', 'World, this computer', 'Stick'), o.back)); this.el.tabIndex = -1;
+    this.tabs = o.localOnly ? [] : [tab('World', true), tab('This computer', false)];
+    const tabs = o.localOnly ? [h('span', 'tab on', 'This device')] : this.tabs;
+    const table = h('div', 'table', h('div', 'line th', ...COLUMNS.map(c => h('span', '', c))), this.list, this.own, this.note, this.rail); this.list.addEventListener('scroll', () => this.scrolled());
+    this.el = h('section', 'page besttimes', h('div', 'tabs', ...tabs), h('div', 'paper sheet', h('header', '', h('div', '', h('h2', '', 'Best times'), h('p', '', this.about)), h('span', 'box', 'SS7')), table, this.foot), h('footer', 'hints', hint('↑ ↓', 'choose', 'Stick'), !o.localOnly && hint('← →', 'World, this computer', 'Stick'), o.back)); this.el.tabIndex = -1;
+    if (o.localOnly) { this.board = null; this.show(false); return; }
     this.board = o.scores.table; this.show(true); void o.scores.load().then(b => { this.asked = true; if (b) { this.board = b; o.scores.lost(b, o.driver.id, o.driver.name); } if (this.world && this.el.isConnected) this.show(true); });
   }
   open() { this.el.focus({ preventScroll: true }); this.choose(this.at, true); }
   nav(n: Nav): boolean {
-    if (n === 'left' || n === 'right') { if (this.world !== (n === 'left')) this.show(n === 'left'); } else if (n === 'up') this.choose(this.at - 1, true); else if (n === 'down') this.choose(this.at + 1, true); else this.o.close(); return true;
+    if (n === 'left' || n === 'right') { if (!this.o.localOnly && this.world !== (n === 'left')) this.show(n === 'left'); } else if (n === 'up') this.choose(this.at - 1, true); else if (n === 'down') this.choose(this.at + 1, true); else this.o.close(); return true;
   }
 
   private fromWorld(b: Board): Line[] { const tag = this.o.scores.tag(this.o.driver.id, this.o.driver.name); return b.top.map((l, i) => ({ place: i + 1, name: l.name, time: l.time / 1000, splits: l.splits.map(t => t / 1000), pen: l.pen, top: l.top, gear: l.gear, help: l.help, date: l.day * 864e5, mine: l.tag === tag, ok: l.ok })); }

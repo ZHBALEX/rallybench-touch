@@ -25,7 +25,8 @@ export class EntryForm {
   private go: HTMLElement; private quiet = h('button', 'quiet', REMOVE); private rule = h('p', 'rule', h('span', '', '2 to 16 Latin letters or figures'), h('span', '', 'Name and best run go to the world table')); private keys = h('footer', 'hints'); private index = 1; private away = 0; private timer = 0; private asks: boolean;
 
   /** first = in front of the first start, else the form only changes the name; `about` = printed lines: what is driven */
-  constructor(private driver: Driver, readonly first: boolean, about: [string, string][], private on: EntryEvents, private typing: boolean, /** takes the runs of this browser out of the table of the world; missing = there are none */ private wipe?: () => Promise<boolean>) {
+  constructor(private driver: Driver, readonly first: boolean, about: [string, string][], private on: EntryEvents, private typing: boolean, /** takes the runs of this browser out of the table of the world; missing = there are none */ private wipe?: () => Promise<boolean>, localOnly = false) {
+    if (localOnly) this.rule.lastElementChild!.textContent = 'Times stay on this device';
     paper(document.documentElement); this.asks = first && AUTHOR.ask; this.field = new Letters(driver.entered ? driver.name : '', driver.name, () => this.check());
     this.field.refused = () => { this.rule.classList.remove('bad'); void this.rule.offsetWidth; this.rule.classList.add('bad'); this.shown = performance.now(); };
     const sheet = h('div', 'paper form', h('header', '', h('div', '', h('h2', '', 'Entry form'), h('p', '', 'Trollvei 84, special stage 7')), h('span', 'box', '84')), h('p', 'th', 'Name on the time card'), this.field.el, this.rule, h('div', 'foot', ...about.map(([a, b]) => h('div', '', h('small', '', a), h('b', '', b)))), h('div', 'stamp', 'Accepted'));

@@ -9,7 +9,8 @@ import { Loader } from '../core/loader';
 interface Item { path: string; bytes: number; hash: string; /** cut into so many pieces: path.0, path.1 … */ parts?: number }
 interface List { /** size of a piece */ part: number; files: Item[] }
 
-const STORE = 'trollvei-84', LANES = 8;
+import { touchMode } from '../core/texture-budget';
+const STORE = 'rallybench-touch', LANES = touchMode() ? 4 : 8;
 /** The film look, the rain and the pages of the interface fetch their few files by themselves. */
 const OWN = /^(grade|rain|ui)\//;
 const ORDER = [/^stage\/(track|run)\./, /^sky\//, /^stage\/(light|ground_light)/, /^car\//, /^veg\/|^stage\/(scatter|litter)/, /^stage\//, /./], rank = (p: string) => ORDER.findIndex(r => r.test(p));

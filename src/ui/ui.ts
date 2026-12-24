@@ -50,12 +50,15 @@ export class UI {
   private crowd = h('p', 'online'); private online: Online | null = null;
   private hud = new Hud(); private load: LoadPage = loadPage(); private pages: Page[] = []; private s: Settings; private phase: Phase | '' = ''; private isReady = false; private dead = false; private map: StageMap | null = null; private raf = 0;
   private gpu: string | null = null; private entry: Entry | null = null;                              // name of a slow graphics card; the last run, as it stands in the list of best times
-  private mine = new Set<string>(); private held = new Set<Nav>(); private repeatAt = 0; private guard = 0; private moved = 0; private cursor = true; private due = 0; private driver: Driver = loadDriver(); private test: boolean; private scores: Scores; private world: Promise<unknown> | null = null;
+  private mine = new Set<string>(); private held = new Set<Nav>(); private repeatAt = 0; private guard = 0; private moved = 0; private cursor = true; private due = 0; private driver: Driver = loadDriver(); private test: boolean; private scores: Scores; private readonly localOnly: boolean; private world: Promise<unknown> | null = null;
   /** Number of the physics and the stage, fingerprint() of src/game/record.ts: which table of the world belongs to this game. Asked for when the table is needed for the first time. */
   board: (() => number) | null = null;
 
   constructor(readonly root: HTMLElement, settings: Settings, private on: UIEvents, o: UIOptions = {}) {
-    this.test = o.test ?? robot(); this.scores = new Scores(o.table ?? server); this.s = { ...settings }; if (isHandheld()) this.el.dataset.input = 'touch'; this.el.append(this.hud.el, this.load.el, this.made); this.made.addEventListener('mousedown', e => e.preventDefault()); root.append(this.el); this.apply(); this.show('loading'); if (!this.test) this.online = new Online(n => { this.crowd.textContent = n ? n.toLocaleString('en') + ' online' : ''; });
+    // Static deployments have no score or presence service. Test tables are local substitutes.
+    const network = import.meta.env?.VITE_WORLD_BOARD === '1';
+    this.localOnly = !network && !o.table;
+    this.test = o.test ?? robot(); this.scores = new Scores(o.table ?? server); this.s = { ...settings }; if (isHandheld()) this.el.dataset.input = 'touch'; this.el.append(this.hud.el, this.load.el, this.made); this.made.addEventListener('mousedown', e => e.preventDefault()); root.append(this.el); this.apply(); this.show('loading'); if (network && !this.test && !o.table) this.online = new Online(n => { this.crowd.textContent = n ? n.toLocaleString('en') + ' online' : ''; });
     this.resize(); addEventListener('resize', this.resize); addEventListener('keydown', this.keydown, true); addEventListener('keyup', this.keyup, true); addEventListener('pointermove', this.pointer, true); addEventListener('gamepadconnected', this.plugged);
     const tick = () => { this.raf = this.isReady ? 0 : requestAnimationFrame(tick); this.load.tick(); }; tick();
   }
@@ -104,26 +107,28 @@ export class UI {
 
   private menuPage(s: HudState): Page {
     const list: List = new List([
-      { label: 'Start stage', note: this.way, run: () => { if (this.test || this.driver.entered) this.on.start(); else this.open(this.entryPage(true)); } },
-      { label: 'Best times', note: s.best ? clock(s.best, 2, true) : '', run: () => this.open(this.timesPage()) }, { label: 'Driver', note: ' ', run: () => this.open(this.entryPage(!this.test && !this.driver.entered)) },
+      { label: 'Start stage', note: this.way, run: () => { if (this.localOnly || this.test || this.driver.entered) this.on.start(); else this.open(this.entryPage(true)); } },
+      { label: 'Best times', note: s.best ? clock(s.best, 2, true) : '', run: () => this.open(this.timesPage()) }, { label: 'Driver', note: ' ', run: () => this.open(this.entryPage(!this.localOnly && !this.test && !this.driver.entered)) },
       { label: 'Settings', run: () => this.open(this.settingsPage()) }, { label: 'Controls', run: () => this.open(this.plain('controls plate', controlsPage())) }, { label: 'Credits', run: () => this.open(this.plain('credits plate', creditsPage())) }, { label: 'Full screen', run: () => this.on.fullscreen() }]);
     const page = this.side('menu', h('header', '', h('h1', '', 'Trollvei 84'), h('p', '', 'Special stage 7, wet tarmac'), h('p', 'touch', 'Driving needs a keyboard or a gamepad.'), this.crowd), list, () => {}, [this.gpu ? slowGpuNote(this.gpu) : null], this.made), open = page.open;
     page.open = () => { list.note(2, this.driver.entered ? this.driver.name : ''); open(); }; return page;
   }
-  private timesPage(mark: Entry | null = null): Page { this.table(); return new TimesPage({ map: this.map, units: this.s.units, mark, driver: this.driver, scores: this.scores, back: this.backHint(), close: () => this.close() }); }
+  private timesPage(mark: Entry | null = null): Page {
+    if (!this.localOnly) this.table();
+    return new TimesPage({ localOnly: this.localOnly, map: this.map, units: this.s.units, mark, driver: this.driver, scores: this.scores, back: this.backHint(), close: () => this.close() }); }
   private table() { if (this.scores.board < 0 && this.board) this.scores.board = this.board(); }
   private get way() { const m = this.map; return m ? distance(m.finish - m.start, this.s.units) : ''; }
   /** first = in front of the first start, else somebody only changes the name */
   private entryPage(first: boolean): Page {
     if (first) this.guard = performance.now() + 500;                                                    // a second, impatient Enter must not open the page of the author
-    return new EntryForm(this.driver, first, [['Car', 'VARG R4'], ['Stage', this.way || 'SS7'], ['Road', 'Wet tarmac']], { save: name => { this.driver = { ...this.driver, name, entered: true }; if (!this.test) saveDriver(this.driver); }, go: () => { if (first) this.on.start(); else this.close(); }, back: () => this.close() }, this.el.dataset.input !== 'touch', this.scores.any ? () => this.scores.remove(this.driver.id) : undefined);
+    return new EntryForm(this.driver, first, [['Car', 'VARG R4'], ['Stage', this.way || 'SS7'], ['Road', 'Wet tarmac']], { save: name => { this.driver = { ...this.driver, name, entered: true }; if (!this.test) saveDriver(this.driver); }, go: () => { if (first) this.on.start(); else this.close(); }, back: () => this.close() }, this.el.dataset.input !== 'touch', !this.localOnly && this.scores.any ? () => this.scores.remove(this.driver.id) : undefined, this.localOnly);
   }
   private pausePage(s: HudState): Page {
     const list = new List([{ label: 'Continue', run: () => this.on.resume() }, { label: 'Restart stage', run: () => this.on.restart() }, { label: 'Settings', run: () => this.open(this.settingsPage()) }, { label: 'Controls', run: () => this.open(this.plain('controls plate', controlsPage())) }, { label: 'Leave stage', run: () => this.on.menu() }]);
     return this.side('pause', h('header', '', h('h1', '', 'Paused'), h('p', '', `${clock(s.time, 1, true)}, ${distance(s.toGo, this.s.units)} to go`), this.crowd), list, () => this.on.resume(), [this.gpu ? slowGpuNote(this.gpu) : null]);
   }
   /** The run goes to the table of the world while the instruments still stand, so that the place is there with the time card. Runs of the computer and of tests stay here. */
-  private send(s: HudState) { const r = s.result; this.world = null; if (!r || r.driver === 'computer' || this.test) return; this.table(); this.world = this.scores.send(r, this.driver.id, this.driver.name, this.s.gearbox, this.s.steeringHelp); }
+  private send(s: HudState) { const r = s.result; this.world = null; if (this.localOnly || !r || r.driver === 'computer' || this.test) return; this.table(); this.world = this.scores.send(r, this.driver.id, this.driver.name, this.s.gearbox, this.s.steeringHelp); }
   /** The time card of this run was open before: somebody comes back from the replay. */
   private known(s: HudState) { const r = s.result, e = this.entry; return !!r && !!e && r.time === e.time && r.topSpeed === e.topSpeed; }
   private finish(s: HudState) {

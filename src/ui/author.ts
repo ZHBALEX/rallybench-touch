@@ -6,7 +6,7 @@ export const AUTHOR = {
   name: '@matthewabides',
   page: 'https://x.com/matthewabides',
   follow: 'https://x.com/intent/follow?screen_name=matthewabides',
-  ask: true,
+  ask: false,
 };
 
 /** Logo of the network that the links lead to. A drawing only: no script and no request goes there before somebody clicks. */

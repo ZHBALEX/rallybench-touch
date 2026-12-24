@@ -1,5 +1,5 @@
 /**
- * Phones and tablets cannot drive the stage: there index.html loads the small page of handheld.ts and nothing of the game.
+ * Use the compact fallback only when a phone or tablet has no WebGPU.
  * Windows, ChromeOS and a Mac are always let in, with or without a mouse and a touch screen. An iPad calls itself Macintosh, but no Mac has a touch screen; an Android tablet may call itself a Linux PC, but it has fingers only.
  */
 export function isHandheld(n: any = navigator, media = (q: string) => matchMedia(q).matches): boolean {

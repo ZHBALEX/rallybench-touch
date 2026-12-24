@@ -21,7 +21,9 @@ export async function initGpu(onLost: (reason: string) => void): Promise<Gpu> {
   const device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits });
   device.lost.then(i => { if (i.reason !== 'destroyed') onLost(i.message); });
   device.addEventListener('uncapturederror', e => { const m = (e as GPUUncapturedErrorEvent).error.message; if (errors++ < 12) console.error('GPU:', m); });
-  return { device, queue: device.queue, adapter, bc: device.features.has('texture-compression-bc'), timestamps: device.features.has('timestamp-query'), canvasFormat: navigator.gpu.getPreferredCanvasFormat(), name: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim() };
+  const info = adapter.info;
+  const name = [info?.vendor, info?.architecture, info?.description].filter(Boolean).join(' ') || 'WebGPU';
+  return { device, queue: device.queue, adapter, bc: device.features.has('texture-compression-bc'), timestamps: device.features.has('timestamp-query'), canvasFormat: navigator.gpu.getPreferredCanvasFormat(), name };
 }
 let errors = 0;
 

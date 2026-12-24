@@ -77,7 +77,16 @@ export function controlsPage(): HTMLElement {
 }
 
 // ------------------------------------------------------------------ credits
-const CREDITS: [string, string | (() => Node)][] = [['Made by', () => authorLink()], ['Film and game', 'Made with Claude: first a short film in Blender, then the same stage for the browser.'], ['Surfaces and sky', 'Scans from Poly Haven, public domain (CC0). Thank you.'],
+function creditLink(text: string, url: string) {
+  const a = h('a', 'author', h('span', 'who', text));
+  a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  return a;
+}
+const CREDITS: [string, string | (() => Node)][] = [['Made by', () => authorLink()],
+  ['Original game', () => creditLink('Trollvei 84', 'https://github.com/matthewthedude/rallybench')],
+  ['Touch edition', 'ZHBALEX adapted the controls and graphics settings for mobile browsers.'],
+  ['Licences', () => creditLink('MIT code · CC BY 4.0 assets', './licences.txt')],
+  ['Film and game', 'Made with Claude: first a short film in Blender, then the same stage for the browser.'], ['Surfaces and sky', 'Scans from Poly Haven, public domain (CC0). Thank you.'],
   ['Everything else', 'Car, driver, road, forest, rain and sound were drawn, modelled or computed for this stage.'], ['Not real', 'VARG R4, KESTREL, NORDLYS, HALDEN, ISBRE, FJELLRADIO and the Trollvei stage are invented.']];
 export function creditsPage(): HTMLElement { const l = h('dl'); for (const [who, what] of CREDITS) l.append(h('dt', '', who), h('dd', '', typeof what === 'string' ? what : what())); return h('div', 'body', h('header', '', h('h2', '', 'Credits')), l); }
 
@@ -117,7 +126,7 @@ export function fatalPage(title: string, text: string[], reason = ''): HTMLEleme
   const again = h('button', 'again', 'Try again'); again.type = 'button'; again.addEventListener('click', () => location.reload()); const body = h('div', 'words', h('h1', '', title || 'This browser cannot show the stage'));
   if (title) for (const t of text) { if (t) body.append(p('', t)); }
   else {
-    const t = h('div', 'table'); for (const [b, v] of [['Chrome, Edge', '113 or newer on Windows and Mac'], ['Safari', '26 or newer on Mac'], ['Firefox', '141 or newer on Windows, 147 on Macs with an Apple chip'], ['Linux', 'Chrome 144 or newer, not with every graphics card']]) t.append(h('b', '', b), h('span', '', v));
+    const t = h('div', 'table'); for (const [b, v] of [['Chrome, Edge', '113 or newer on Windows and Mac'], ['Safari', '26 or newer on a compatible device'], ['Firefox', '141 or newer on Windows, 147 on Macs with an Apple chip'], ['Linux', 'Chrome 144 or newer, not with every graphics card']]) t.append(h('b', '', b), h('span', '', v));
     body.append(p('', 'It is drawn with WebGPU. These browsers have it:'), t, p('small', 'Is yours on the list? Then turn on hardware acceleration in its settings and update the graphics driver.'));
   }
   if (reason) body.append(p('small', reason)); body.append(again); return h('section', 'fatal', still(), h('div', 'tape'), body, h('div', 'tape'));

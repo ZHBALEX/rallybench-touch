@@ -1,3 +1,13 @@
+# Trollvei 84 · Touch Edition
+
+[Play on GitHub Pages](https://zhbalex.github.io/rallybench-touch/) · [Original Trollvei 84 by @matthewabides](https://github.com/matthewthedude/rallybench) · [Attribution](CREDITS.md)
+
+Adapted by ZHBALEX from upstream 331b87d. This independent edition adds touch steering and pedals, a mobile graphics budget and device-local scores. The original stage, car, artwork and sound retain their original credits and licences. Code is MIT and assets are CC BY 4.0 except where otherwise specified. The upstream notes below describe the desktop release.
+
+On a compatible WebGPU device, open in landscape. Slide with your left thumb, press the accelerator with your right and hold the brake to reverse. The P symbol is the handbrake. Upper buttons recover, switch camera or pause. Use ?touch=1 to show the touch controls on desktop. Hardware limits still apply. No game data is sent to the upstream scoreboard.
+
+---
+
 # RallyBench: Trollvei 84
 
 **One rally stage, 1.5 km of wet forest road, in your browser. Nothing to install: open it and drive.**
