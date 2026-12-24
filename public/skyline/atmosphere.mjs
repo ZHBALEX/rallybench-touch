@@ -339,7 +339,11 @@ const print = sceneInput + `
     vec3 surround = air.rgb * air.rgb * 4.;
     float l = dot(paint,LUMA);
     vec3 glow = max(surround - .40,vec3(0.));
-    paint = mix(paint,surround,.036) + vec3(.035,.023,.017) * glow;
+    // Reuse the scatter pass to soften the subpixel tree and grass edges.
+    // Keep the instrument, body and foreground markings in focus.
+    float slope = smoothstep(.08,.38,abs(radial.x)) * smoothstep(3.,14.,depth);
+    float soft = .036 + .067*slope + .043*smoothstep(17.,46.,depth);
+    paint = mix(paint,surround,soft) + vec3(.035,.023,.017) * glow;
     paint *= mix(vec3(.987,1.012,1.049),vec3(1.04,1.01,.951),smoothstep(.07,.58,l));
     paint = mix(vec3(dot(paint,LUMA)),paint,.86 - .085*rain);
     // Rain haze returns light between the car and the camera.

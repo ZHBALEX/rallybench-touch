@@ -123,7 +123,7 @@ function program(material, uniforms){
 // Reuse the forest's 14-triangle distant oak, leaf atlas and instance buffers
 // (no placement copies, additional shadow maps, terrain passes or readbacks).
 // The small colour mip chain doubles as the blur pyramid for broken films.
-function canopyMirror(T,scene,renderer,line,mobile,uniforms){
+function canopyMirror(T,scene,renderer,line,mobile,uniforms,forest){
   const view=new T.Scene(), eye=new T.PerspectiveCamera();
   const normal=new T.Vector3(),look=new T.Vector3(),plane=new T.Plane();
   const last=new T.Vector3(),turn=new T.Quaternion(),clip=new T.Vector4();
@@ -132,6 +132,11 @@ function canopyMirror(T,scene,renderer,line,mobile,uniforms){
   let target,material,stamp=-Infinity;
   const batches=[];
   function attach(){
+    if(forest){
+      const batch=forest.mirror(view,clip);
+      material=batch.proxy.material;
+      batches.push(batch);
+    }else{
     const trees=scene.getObjectByName('Shenandoah · ridge woods');
     const oak=trees?.getObjectByName('Wooded valley');
     if(!oak)return false;
@@ -174,6 +179,7 @@ function canopyMirror(T,scene,renderer,line,mobile,uniforms){
       proxy.instanceColor=source.instanceColor;
       batches.push({proxy,source});
       view.add(proxy);
+    }
     }
     target=new T.WebGLRenderTarget(1,1,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
     target.texture.name='Skyline Drive · canopy reflection';
@@ -242,7 +248,7 @@ function canopyMirror(T,scene,renderer,line,mobile,uniforms){
   }};
 }
 
-export function createSkylineRoad(T,{scene,renderer,tracks,mobile=false}){
+export function createSkylineRoad(T,{scene,renderer,tracks,mobile=false,forest}){
   const uniforms={
     aggregateAtlas:{value:null},patchAtlas:{value:null},atlasReady:{value:new T.Vector2()},
     roadMirror:{value:null},roadProjection:{value:new T.Matrix4()},mirrorAmount:{value:0}
@@ -261,7 +267,7 @@ export function createSkylineRoad(T,{scene,renderer,tracks,mobile=false}){
   }
   uniforms.aggregateAtlas.value=load('aggregate.jpg',0);
   uniforms.patchAtlas.value=load('patches.jpg',1);
-  const mirror=canopyMirror(T,scene,renderer,tracks?.car,mobile,uniforms);
+  const mirror=canopyMirror(T,scene,renderer,tracks?.car,mobile,uniforms,forest);
   let root,restore;
   function update(camera,run){
     root??=scene.getObjectByName('Skyline Drive');

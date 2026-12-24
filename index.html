@@ -28,7 +28,7 @@ body:has(.ui:not([data-page="loading"],[data-page="menu"],[data-page="fatal"])) 
 @media(max-width:650px){#park-entry{font-size:12px;padding:9px 12px}#park-entry span{display:none}}
 </style>
 </head>
-<body><a id="park-entry" href="./skyline/"><span>Park Explore · </span>Skyline Drive ↗</a><canvas id="view" tabindex="-1"></canvas><noscript>This game needs JavaScript and WebGPU.</noscript>
+<body><a id="park-entry" href="./skyline/?woods=2"><span>Park Explore · </span>Skyline Drive ↗</a><canvas id="view" tabindex="-1"></canvas><noscript>This game needs JavaScript and WebGPU.</noscript>
 <script type="module">
 import { isHandheld } from '/src/ui/device.ts';
 if (/[?&](auto|shot|film|keys|s|step|test|drive)=/.test(location.search) || new URLSearchParams(location.search).get('ui') === '0') document.getElementById('park-entry').hidden = true;

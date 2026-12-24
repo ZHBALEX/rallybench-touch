@@ -1,8 +1,8 @@
 # Trollvei 84 · Touch Edition
 
-[Start stage directly](https://zhbalex.github.io/rallybench-touch/?drive=1) · [Park Explore / Skyline Drive](https://zhbalex.github.io/rallybench-touch/skyline/) · [Compare park lighting](https://zhbalex.github.io/rallybench-touch/skyline/compare/)
+[Start stage directly](https://zhbalex.github.io/rallybench-touch/?drive=1) · [Park Explore / Skyline Drive](https://zhbalex.github.io/rallybench-touch/skyline/?woods=2) · [Compare the forest](https://zhbalex.github.io/rallybench-touch/skyline/compare/?woods=2) · [Compare park lighting](https://zhbalex.github.io/rallybench-touch/skyline/compare/?light=1)
 
-The separate Skyline Drive road test combines the HikerForest Shenandoah world and garage with Trollvei 84 driving dynamics, adapted asphalt maps and a downsampled film grade. Its WebGL2 page loads independently. See [credits](public/skyline/park-credits.txt) and [tests and limitations](docs/agent-loop/PROJECT.md#skyline-drive-test-scene).
+The separate Skyline Drive road test combines the HikerForest Shenandoah world and garage with Trollvei 84 driving dynamics, adapted asphalt maps and a downsampled film grade. The roadside uses Trollvei 84 trees, ferns, grass, ground layers and rocks on the park's terrain. Its WebGL2 page loads independently. The forest appears from an eight-view atlas as the nearby 3D trees arrive. See [credits](public/skyline/park-credits.txt) and [tests and limitations](docs/agent-loop/PROJECT.md#skyline-drive-test-scene).
 
 [Play on GitHub Pages](https://zhbalex.github.io/rallybench-touch/) · [Compare four mobile frames](https://zhbalex.github.io/rallybench-touch/compare/) · [Original Trollvei 84 by @matthewabides](https://github.com/matthewthedude/rallybench) · [Attribution](CREDITS.md)
 
