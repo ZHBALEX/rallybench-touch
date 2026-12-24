@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Skyline Drive · Park Explore</title><link rel="icon" href="../../icons/icon.svg">
+<style>
+*{box-sizing:border-box}body{background:#111d1b;color:#fffaef;margin:auto;max-width:1320px;padding:3.5vw 4vw;font:16px/1.6 system-ui,sans-serif}
+small{color:#ffcd61;letter-spacing:.18em;font-weight:750}
+header,nav,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font:bold clamp(30px,5vw,58px)/1 Arial,sans-serif;letter-spacing:-.04em;margin:6px 0 16px}
+a{color:inherit;text-underline-offset:4px}
+nav{justify-content:start;gap:6px;margin:10px 0 14px}
+button,#play,select{border-radius:5px;background:#21332f;color:#fff;border:1px solid #ffffff30;font:600 14px system-ui,sans-serif;padding:10px 15px;cursor:pointer}
+#play,button[aria-pressed=true]{background:#ffcd61;color:#15201f;text-decoration:none}
+figure{--pos:50%;position:relative;aspect-ratio:1366 / 768;margin:0;overflow:hidden;border-radius:9px;background:#172b28}
+img,input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#left{clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+span{position:absolute;top:3%;padding:5px 11px;background:#0a1210dc;font-size:13px;font-weight:650;border-radius:4px}
+#l{left:2%}#r{right:2%}i{position:absolute;left:var(--pos);background:white;top:0;height:100%;width:2px}
+i::after{content:'‹  ›';white-space:pre;position:absolute;top:50%;transform:translate(-50%,-50%);font:700 21px/40px Arial;text-align:center;border-radius:50%;width:40px;background:#ffcd61;color:#17221d}
+input{opacity:0;cursor:ew-resize;touch-action:pan-y}figure:focus-within{outline:2px solid #ffcd61}
+p,footer{font-size:14px;color:#cbd4ce}footer{border-top:1px solid #ffffff25;padding-top:15px}#stats{font-variant-numeric:tabular-nums}
+@media(max-width:620px){button,#play{font-size:13px;padding:8px}body{padding:22px 12px}header{gap:0}span{font-size:11px}}
+</style>
+<header><div><small>PARK EXPLORE &nbsp; / &nbsp; SHENANDOAH</small><h1>Skyline Drive</h1></div><a id="play" href="../"></a></header>
+<nav></nav>
+<figure><img id="right" alt="Trollvei lighting"><img id="left" alt="Park Explore lighting"><span id="l"></span><span id="r"></span><i></i><input type="range" min="0" max="100" value="50" aria-label="Comparison"></figure>
+<p id="info"></p>
+<footer><div id="stats"></div><a href="../park-credits.txt">Park Explore · ZHBALEX</a><a href="../../licences.txt">Trollvei 84 · @matthewabides</a></footer>
+<script>
+const $=id=>document.getElementById(id),nav=document.querySelector('nav'),slider=document.querySelector('input');
+const zh=navigator.language.startsWith('zh');
+document.documentElement.lang=zh?'zh':'en';
+$('l').textContent=zh?'公园原光影':'Park lighting';
+$('r').textContent=zh?'拉力版光影':'Rally lighting';
+$('info').textContent=zh?'左右拖动分界线。两边使用同一路段、车身、镜头和天气。左图保留公园原有路面与光照，右图启用新路面、光影和胶片调色。':'Drag across the image. Both captures use the same camera, car and weather. The original Park lighting and pavement are on the left. The right uses the adapted asphalt, lighting and film grade.';
+$('play').textContent=zh?'开这段路 ↗':'Drive here ↗';
+slider.oninput=()=>document.querySelector('figure').style.setProperty('--pos',slider.value+'%');
+for(const [d,weather,cn,en] of [[41929,'rain','雨中上坡','Rain on the climb'],[41391,'rain','雨后山脊','Wet ridge'],[82000,'dusk','大草甸日落','Meadows at dusk'],[2600,'day','晴天林道','Forest in daylight']]){
+  const b=document.createElement('button');
+  b.textContent=zh?cn:en;
+  b.onclick=()=>{
+    $('left').src=d+'-1.jpg';$('right').src=d+'-0.jpg';
+    $('play').href='../?at='+d+'&weather='+weather;
+    $('stats').textContent=(d/1000).toFixed(3)+' km  ·  Audi quattro A2  ·  1366 × 768';
+    for(const item of nav.children)item.setAttribute('aria-pressed',item===b);
+  };
+  nav.append(b)
+}
+nav.firstChild.click();
+</script>
+</html>

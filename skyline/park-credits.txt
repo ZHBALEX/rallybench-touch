@@ -1,0 +1,72 @@
+PARK EXPLORE  /  SHENANDOAH
+Skyline Drive, Virginia
+
+This driving scene uses HikerForest's Park Explore world, garage and projected route in metres.
+Source and survey notes
+https://github.com/ZHBALEX/HikerForest
+https://github.com/ZHBALEX/HikerForest/blob/main/docs/runner-research/SHEN-SPINE.md
+
+The road, trails and fire roads are adapted for play. Some connections are fictional.
+Do not use the simulation for navigation or to determine public vehicle access.
+
+GEOGRAPHY
+
+U.S. Census Bureau TIGERweb, National Park Service, USGS The National Map, 3DEP and NHD.
+Mapzen Terrain Tiles, resampled, projected, smoothed and adjusted for the road surface.
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+ESA WorldCover 2021 v200, resampled to guide tree cover.
+© ESA WorldCover project / Contains modified Copernicus Sentinel data (2021)
+processed by ESA WorldCover consortium.
+https://esa-worldcover.org/en/data-access
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+
+GARAGE
+
+Ferrari 458 Italia by vicent091036, exterior extracted, rescaled, mirrored, simplified and repacked.
+https://sketchfab.com/3d-models/ferrari-458-italia-57bf6cc56931426e87494f554df1dab6
+Porsche 911 Turbo S by fewdd (SeKali), sampled, rescaled and refitted.
+https://sketchfab.com/3d-models/porsche-911-turbo-s-68d8ef218d7e42adbd4425dc43629705
+2005 Porsche Carrera GT by koyd, sampled, rescaled and refitted.
+https://sketchfab.com/3d-models/2005-porsche-carrera-gt-0920bd50e34041269a6c5144eb1016e6
+All three models licensed under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+
+SOFTWARE
+
+Three.js https://threejs.org/
+Copyright 2010-2024 Three.js Authors
+Golden Line https://github.com/StarKnightt/golden-line (3b3b3eac)
+Adapted noise, random generation and effects.
+Copyright (c) 2026 Prasenjit (StarKnightt)
+Strada https://github.com/Leonxlnx/Strada (49c6e860)
+Adapted damage and coachwork sections.
+Copyright (c) 2026 Leonxlnx and Strada contributors
+Trollvei 84 by Matthew Abides (@matthewabides)
+https://github.com/matthewthedude/rallybench
+Car, Driver and suspension adapted to a local tangent plane under each wheel.
+The film table was downsampled to 22 cubed. Asphalt grain, height and crack masks
+were repacked for Three.js. Asset adaptations licensed under CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+See ../licences.txt for the original distribution's credits.
+MIT License
+
+Copyright (c) 2026 @matthewabides (https://x.com/matthewabides)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
