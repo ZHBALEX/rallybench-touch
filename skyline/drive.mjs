@@ -1,7 +1,11 @@
 import { T, park, shenWorld, garage, createTourCar } from './park.mjs';
 import { SkylineDrive } from './physics.mjs';
-import { createSkylineRoad } from './road.mjs';
-import { createAtmosphere, createShade } from './atmosphere.mjs';
+import { createSkylineRoad } from './road.mjs?woods=2';
+import { createForest } from './forest.mjs';
+import { createFloor } from './floor.mjs';
+import { createVerge } from './verge.mjs';
+import { createOutcrops } from './outcrops.mjs';
+import { createAtmosphere, createShade } from './atmosphere.mjs?woods=2';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -30,12 +34,27 @@ const region = shenWorld(T,scene,park), line = region.tracks.car;
 const car = new SkylineDrive(region.terrain);
 const shade = createShade(T,scene);
 const atmosphere = original ? null : createAtmosphere(T,scene,renderer,{compact:mobile,light:region.lighting,weather});
-const road = original ? null : createSkylineRoad(T,{scene,renderer,tracks:region.tracks,mobile});
+const enhanced=!original&&params.get('forest')!=='0';
+const canopy=enhanced?createForest(T,scene,mobile).catch(e=>{console.warn('Forest fallback',e);return null}):null;
+const verge=enhanced?createVerge(T,scene,region,mobile):null;
+const rock=enhanced?createOutcrops(T,scene,region,mobile):null;
+const floor=enhanced?createFloor(T,scene,region,mobile):null;
+async function startForest(){
+  // The optional atlas should never hold the driving controls indefinitely.
+  let timer;
+  const stop=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),4500)});
+  const live=await Promise.race([canopy,stop]);
+  clearTimeout(timer);
+  if(!live)canopy?.then(late=>late?.dispose());
+  return live;
+}
+const forest=await startForest();
+const road = original ? null : createSkylineRoad(T,{scene,renderer,tracks:region.tracks,mobile,forest});
 const run = {time:0,route:{kind:'car',vehicle},airborne:false,altitude:0};
 const asphalt = scene.getObjectByName('Skyline Drive');
 const places = [[41391,word('North ridge','北段山脊')],[41929,word('Woodland climb','森林上坡')],[51685,word('Marys Rock Tunnel','玛丽岩隧道')],
   ...park.whole.places.map(p=>[Math.min(p.d,line.length-100),p.name[chinese?0:1]])].sort((a,b)=>a[0]-b[0]);
-let station=clamp(Number(params.get('at'))||41391,5,line.length-4),start=station;
+let station=clamp(Number(params.get('at'))||41929,5,line.length-4),start=station;
 let frame=0,last=0,look=0,tilt=0,scale=1,turn=0,mode=0,actor,cut=true;
 let followYaw=0,followPitch=0;
 const target=new T.Vector3(),aim=new T.Vector3();
@@ -249,7 +268,11 @@ function draw(dt){
   region.lighting.update(camera,target,'chase',1,run.time,actor.root.position);
   shade(actor.root,region.terrain,garage[vehicle]);
   atmosphere?.update(camera,actor.root,car.velocity,dt);
+  forest?.update(run,camera);
+  verge?.update(run,camera);
+  rock?.update(run,camera);
   road?.update(camera,run);
+  floor?.update(run,camera);
   if(atmosphere)atmosphere.render(camera);else renderer.render(scene,camera);
   instruments();cut=false;frame++;
 }
@@ -272,6 +295,7 @@ function tick(now){
   requestAnimationFrame(tick);
 }
 resize();changeCar(vehicle);lighting(weather);reset(start);
+look=clamp(Number(params.get('orbit'))||0,-3.14,3.14);
 draw(0);
 $('boot').hidden=true;
 main.hidden=params.get('hud')==='0';

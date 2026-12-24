@@ -25,22 +25,31 @@ p,footer{font-size:14px;color:#cbd4ce}footer{border-top:1px solid #ffffff25;padd
 <nav></nav>
 <figure><img id="right" alt="Trollvei lighting"><img id="left" alt="Park Explore lighting"><span id="l"></span><span id="r"></span><i></i><input type="range" min="0" max="100" value="50" aria-label="Comparison"></figure>
 <p id="info"></p>
-<footer><div id="stats"></div><a href="../park-credits.txt">Park Explore · ZHBALEX</a><a href="../../licences.txt">Trollvei 84 · @matthewabides</a></footer>
+<footer><div id="stats"></div><a id="mode"></a><a href="../park-credits.txt">Park Explore · ZHBALEX</a><a href="../../licences.txt">Trollvei 84 · @matthewabides</a></footer>
 <script>
 const $=id=>document.getElementById(id),nav=document.querySelector('nav'),slider=document.querySelector('input');
 const zh=navigator.language.startsWith('zh');
 document.documentElement.lang=zh?'zh':'en';
-$('l').textContent=zh?'公园原光影':'Park lighting';
-$('r').textContent=zh?'拉力版光影':'Rally lighting';
-$('info').textContent=zh?'左右拖动分界线。两边使用同一路段、车身、镜头和天气。左图保留公园原有路面与光照，右图启用新路面、光影和胶片调色。':'Drag across the image. Both captures use the same camera, car and weather. The original Park lighting and pavement are on the left. The right uses the adapted asphalt, lighting and film grade.';
+const light=new URLSearchParams(location.search).get('light')==='1';
+$('mode').href=light?'?woods=2':'?light=1';
+$('mode').textContent=light?(zh?'对比森林':'Compare forest'):(zh?'对比路面与光影':'Compare lighting');
+$('l').textContent=$('left').alt=light?(zh?'公园原光影':'Park lighting'):(zh?'原有植被':'Previous forest');
+$('r').textContent=$('right').alt=light?(zh?'拉力版光影':'Rally lighting'):(zh?'Trollvei 植被':'Trollvei forest');
+$('info').textContent=light?
+  (zh?'拖动分界线，对比同一路段的路面、光照和胶片调色。':'Drag the divider to compare lighting, pavement and film grade on the same bend.'):
+  (zh?'拖动分界线，对比同一机位的树冠、林下草丛、岩石和路肩落叶。两边使用相同的天气、车辆和路面光影。':'Drag the divider to compare trees, ferns, mossy rocks and fallen leaves. Both sides use the same camera, weather, car and road lighting.');
 $('play').textContent=zh?'开这段路 ↗':'Drive here ↗';
 slider.oninput=()=>document.querySelector('figure').style.setProperty('--pos',slider.value+'%');
-for(const [d,weather,cn,en] of [[41929,'rain','雨中上坡','Rain on the climb'],[41391,'rain','雨后山脊','Wet ridge'],[82000,'dusk','大草甸日落','Meadows at dusk'],[2600,'day','晴天林道','Forest in daylight']]){
+const views=[[41929,'rain','雨中上坡','Rain on the climb'],[41391,'rain','雨后山脊','Wet ridge'],[82000,'dusk','大草甸日落','Meadows at dusk'],[2600,'day','晴天林道','Forest in daylight']];
+if(!light) views.splice(1,0,[41929,'rain','林下近景','Roadside close-up',-.873],[142350,'dusk','南段暮色','South at dusk']);
+for(const [d,weather,cn,en,orbit] of views){
   const b=document.createElement('button');
   b.textContent=zh?cn:en;
   b.onclick=()=>{
-    $('left').src=d+'-1.jpg';$('right').src=d+'-0.jpg';
-    $('play').href='../?at='+d+'&weather='+weather;
+    const stem=d+(orbit?'-side':'');
+    $('left').src=light?d+'-1.jpg':orbit||d===142350?stem+'-before.jpg':d+'-0.jpg';
+    $('right').src=light?d+'-0.jpg':stem+'-woods.jpg';
+    $('play').href='../?woods=2&at='+d+'&weather='+weather+(orbit?'&orbit='+orbit:'')+(light?'&forest=0':'');
     $('stats').textContent=(d/1000).toFixed(3)+' km  ·  Audi quattro A2  ·  1366 × 768';
     for(const item of nav.children)item.setAttribute('aria-pressed',item===b);
   };

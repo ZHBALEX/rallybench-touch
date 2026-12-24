@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#172723">
 <link rel="icon" href="../icons/icon.svg">
 <link rel="modulepreload" href="./park.mjs">
+<link rel="preload" href="timber.bin" as="fetch" crossorigin>
+<link rel="preload" href="canopy.webp" as="image" crossorigin>
+<link rel="preload" href="trunks.webp" as="image" crossorigin>
 <link rel="stylesheet" href="drive.css">
 <body>
 <canvas id="view" aria-label="Skyline Drive in Shenandoah"></canvas>
@@ -38,11 +41,11 @@
 <div id="fields"></div>
 <div class="actions"><button value="recover" id="recover">Back to road</button><button value="drive" id="resume">Drive →</button></div>
 <p id="hint"></p>
-<div id="links"><a href="../">Trollvei 84</a><a id="compare" href="compare/">Compare views</a><a id="credits" href="park-credits.txt">Credits</a></div>
+<div id="links"><a href="../">Trollvei 84</a><a id="compare" href="compare/?woods=2">Compare views</a><a id="credits" href="park-credits.txt">Credits</a></div>
 <footer>Park Explore · ZHBALEX &nbsp; / &nbsp; <a href="https://github.com/matthewthedude/rallybench">Trollvei 84 · @matthewabides</a><br>Adapted physics, road maps and film grade · <a href="../licences.txt">MIT &amp; CC BY 4.0</a></footer>
 </form></dialog>
 <script type="module">
-import('./drive.mjs').catch(e=>{
+import('./drive.mjs?woods=2').catch(e=>{
   document.querySelector('#boot').hidden=false;
   document.querySelector('#loading').textContent=e.message;
   const retry=document.createElement('a');retry.href=location.href;retry.textContent='Reload ↻';document.querySelector('#loading').after(retry);

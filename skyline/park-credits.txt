@@ -48,6 +48,13 @@ Car, Driver and suspension adapted to a local tangent plane under each wheel.
 The film table was downsampled to 22 cubed. Asphalt grain, height and crack masks
 were repacked for Three.js. Asset adaptations licensed under CC BY 4.0.
 https://creativecommons.org/licenses/by/4.0/
+Skyline Drive forest adaptation by ZHBALEX, CC BY 4.0.
+Five tree meshes, eight-view canopies, bark, nine ground cover forms,
+four rock meshes and their surface maps were selected and repacked
+from Matthew Abides' Trollvei 84. Six ground layers were downsampled and
+combined for the forest floor, with scans from Poly Haven (CC0).
+https://polyhaven.com/
+https://github.com/matthewthedude/rallybench/blob/main/CREDITS.md
 See ../licences.txt for the original distribution's credits.
 MIT License
 
