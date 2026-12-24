@@ -52,23 +52,36 @@ figure:focus-within{outline:2px solid #ffc244;outline-offset:3px}
 <input type="range" min="0" max="100" value="50" aria-label="显示上一版画面的比例">
 </figure>
 <div class="stats" aria-live="polite"><span id="location"></span><strong id="values"></strong></div>
-<p>计数范围为主视角里的树木、草丛和路面散落物。四帧合计减少 64.1% 的三角面，车辆、道路和天空不计入。这一比例不代表帧率提升幅度。</p>
+<p id="results">计数范围为主视角里的树木、草丛和路面散落物。四帧合计减少 64.1% 的三角面，车辆、道路和天空不计入。这一比例不代表帧率提升幅度。</p>
 <p>截图取自电脑 Edge 的 WebGPU 手机模拟环境，视口为 844 × 390，像素比为 2。两版使用相同的 1280 × 591 输出、960 × 444 场景分辨率和固定的模拟步长。实际帧率取决于设备。</p>
+<p><a id="other" href="?load=1">查看加载优化前后的同帧画面 →</a></p>
 <footer><span><a href="https://github.com/matthewthedude/rallybench">Trollvei 84 by @matthewabides</a> · <a href="../licences.txt">CC BY 4.0</a></span><a href="https://github.com/ZHBALEX/rallybench-touch">移动适配与测试 · ZHBALEX</a></footer>
 </main>
 <script>
 const records=[[120,343,845549,298538],[430,480,883710,319169],[815,668,879402,334191],[1330,856,833696,284197]];
 const find=s=>document.querySelector(s);
+const speed=new URLSearchParams(location.search).get('load')==='1';
+if(speed){
+  find('h1').textContent='加载提速前后，画面有什么变化？';
+  find('#other').href='./';
+  find('#other').textContent='查看上一次植被优化的对比 →';
+  find('#results').textContent='本次优化保留了四个机位的植被数量和道路几何。移动端按实际显示尺寸下载贴图，同一部件的多个图层共用一个资源包。浏览器限速 50 Mbps，延迟 25 毫秒。进入菜单后，碰撞变形资源在后台继续加载约 2 秒。';
+}
 const slider=find('input'),buttons=[...document.querySelectorAll('button')];
 slider.oninput=()=>find('figure').style.setProperty('--x',slider.value+'%');
 let pick=0;
 async function select(i){
   const [frame,station,a,b]=records[i], ticket=++pick;
-  const paths=['base'+frame+'.jpg','new'+frame+'.jpg'];
+  const paths=speed?['load-before'+frame+'.jpg','load-after'+frame+'.jpg']:['base'+frame+'.jpg','new'+frame+'.jpg'];
   await Promise.all(paths.map(src=>{const img=new Image();img.src=src;return img.decode().catch(()=>null)}));
   if(ticket!==pick)return;
   find('#left').src=paths[0];find('#right').src=paths[1];
   buttons.forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+  if(speed){
+    find('#location').textContent=station+' 米 · 第 '+frame+' 帧';
+    find('#values').textContent='首次进入菜单  39.6 → 21.9 秒';
+    return;
+  }
   find('#location').textContent=station+' 米 · 主视角植被和散落物';
   find('#values').textContent=a.toLocaleString()+' → '+b.toLocaleString();
   const delta=document.createElement('em');delta.textContent='  −'+((1-b/a)*100).toFixed(1)+'%';find('#values').append(delta);

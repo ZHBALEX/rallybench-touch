@@ -1,12 +1,13 @@
 /** Downloads with one common progress and a lasting cache, so that the second visit starts fast. */
-import { fetchBytes, parsePack, Pack } from './pack';
+import { fetchBytes, parsePack, Pack } from './pack.ts';
 
 export interface FileInfo { path: string; bytes: number; hash?: string }
 
 export class Loader {
   private loaded = new Map<string, number>(); private sizes = new Map<string, number>(); private running = new Map<string, Promise<Uint8Array>>(); private cache: Cache | null = null; private hashes = new Map<string, string>();
   onProgress: (part: number, file: string) => void = () => {};
-  constructor(readonly base = 'assets/') {}
+  readonly base: string;
+  constructor(base = 'assets/') { this.base = base; }
 
   /** The list of files is written by tools/manifest.mjs. Without it everything works, only the progress is rough. */
   async init() {

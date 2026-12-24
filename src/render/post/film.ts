@@ -5,7 +5,7 @@
  *    film.render(encoder, hdrView, canvasView, { ...HERO, time, frame, dt });
  */
 import { mobileRender } from '../../core/texture-budget';
-import { loadPack } from '../../core/pack';
+import { Loader } from '../../core/loader';
 import common from './common.wgsl?raw';
 import light from './light.wgsl?raw';
 import flare from './flare.wgsl?raw';
@@ -58,9 +58,11 @@ export class FilmPost {
     if (timestamps || !mobileRender()) this.back = { buf: b(32 + 16 * PASSES.length, MAP_READ | COPY_DST, 'read back'), busy: false };
   }
 
-  /** base = folder of the assets (contains grade/film.pack), outFormat = format of the view that render() draws into. */
-  static async create(device: GPUDevice, base: string, outFormat: GPUTextureFormat, options: FilmOptions = {}): Promise<FilmPost> {
-    const pack = await loadPack<FilmMeta>(`${base.replace(/\/$/, '')}/grade/film.pack`), names = ['lut', 'spark', 'window', ...pack.meta.grain.widths.map(w => `grain_${w}`)], arrays: Record<string, Uint8Array> = {};
+  /** The app supplies its prefetch queue. Standalone test pages can pass an asset folder. */
+  static async create(device: GPUDevice, assets: Loader | string, outFormat: GPUTextureFormat, options: FilmOptions = {}): Promise<FilmPost> {
+    const loader = typeof assets === 'string' ? new Loader(assets.replace(/\/?$/, '/')) : assets;
+    const pack = await loader.pack<FilmMeta>('grade/film.pack');
+    const names = ['lut', 'spark', 'window', ...pack.meta.grain.widths.map(w => `grain_${w}`)], arrays: Record<string, Uint8Array> = {};
     await Promise.all(names.map(async n => { arrays[n] = await pack.bytes(n); }));
     const film = new FilmPost(device, outFormat, pack.meta, arrays, options.quality ?? 1, options.timestamps ?? false); await film.build(); return film;
   }

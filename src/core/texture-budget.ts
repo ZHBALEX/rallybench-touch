@@ -13,6 +13,10 @@ export function touchMode(): boolean {
 // or geometry formats across already-created GPU resources.
 const compact = touchMode();
 export const mobileRender = () => compact;
+// Optional smaller download on computers without forcing touch controls,
+// a smaller canvas, a frame cap, or the phone's post-processing settings.
+const fast = typeof location !== 'undefined' && new URLSearchParams(location.search).get('fast') === '1';
+export const compactAssets = () => compact || fast;
 export function phoneScreen(agent: string, width: number, height: number) {
   return /iPhone|iPod|Android.*Mobile/i.test(agent) || Math.min(width, height) < 600;
 }

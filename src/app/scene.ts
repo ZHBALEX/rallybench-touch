@@ -43,7 +43,7 @@ export class Scene {
   private lastDisplay = -Infinity;
   private stale = true; private probe: FilmMoment | null = null;
 
-  constructor(readonly gpu: Gpu, readonly canvas: HTMLCanvasElement, private track: Track, over: Overrides, private fixed: { w: number | null; h: number | null }) {
+  constructor(readonly gpu: Gpu, readonly canvas: HTMLCanvasElement, private track: Track, over: Overrides, private fixed: { w: number | null; h: number | null }, readonly quickBoot = false) {
     this.context = canvas.getContext('webgpu')!; this.context.configure({ device: gpu.device, format: gpu.canvasFormat, alphaMode: 'opaque' }); this.R = new Renderer(gpu); this.frame = new FrameBuilder(track, over);
     // the exact number of pixels that the canvas covers on the screen, also with a zoomed page
     try { this.box = new ResizeObserver(e => { const b = e[0].devicePixelContentBoxSize?.[0]; if (b) { this.device[0] = b.inlineSize; this.device[1] = b.blockSize; } }); this.box.observe(canvas, { box: 'device-pixel-content-box' }); } catch { this.box = null; }
@@ -52,17 +52,36 @@ export class Scene {
   // ---------------------------------------------------------------- parts
   async load(loader: Loader, loading: Loading, without: string[]) {
     const R = this.R, d = this.gpu.device, had = (n: string) => R.parts.some(p => p.name === n); if (this.track.runMeta?.shots.hero) this.probe = new FilmMoment(this.track);
+    // Fetch code while the large texture packs arrive. GPU error scopes are
+    // device-wide, so construction and validation must remain sequential.
+    const pending = PARTS.filter(q => !without.includes(q.name)).map(q => {
+      const module = q.load();
+      module.catch(() => {}); // handled below by tryOut when this part gets its turn
+      return { q, module };
+    });
     inTurn(R.textures, d.queue, n => loading.part('Light', n / LIGHT)); await loading.run('Light', 4, () => R.load(loader)); this.canvas.width = 320; this.canvas.height = 180; R.resize({ width: 320, height: 180, scale: 1 }); this.width = this.height = this.wantW = this.wantH = 0; await this.checkCore(without);
-    for (const q of PARTS) {
-      if (without.includes(q.name) || had(q.name)) continue;
+    for (const { q, module } of pending) {
+      if (had(q.name)) continue;
       await loading.run(q.title, q.weight, async () => {
-        const undo = remember(R, R.main, R.car, R.scatter); let gone = false, why = await tryOut(d, async () => { const C = (await q.load())?.[q.cls]; if (!C) { gone = true; throw new Error('no file'); } const p = new C(R); await p.load(loader).catch((e: unknown) => { gone = /^Error: 404/.test(String(e)); throw e; }); if (typeof p.draw === 'function' && !had(q.name)) R.parts.unshift(p); this.parts.set(q.name, p); });
+        const undo = remember(R, R.main, R.car, R.scatter); let gone = false, why = await tryOut(d, async () => { const C = (await module)?.[q.cls]; if (!C) { gone = true; throw new Error('no file'); } const p = new C(R); await p.load(loader).catch((e: unknown) => { gone = /^Error: 404/.test(String(e)); throw e; }); if (typeof p.draw === 'function' && !had(q.name)) R.parts.unshift(p); this.parts.set(q.name, p); });
         why ||= await this.test(q.sun); if (!why) return; undo(); this.parts.delete(q.name); this.missing.push(q.name); if (gone) console.warn(`${q.name}: not there yet: ${brief(why)}`); else console.error(`${q.name} is broken and stays out: ${brief(why)}`);
       });
     }
   }
   /** Two small pictures behind the loading screen, from the seat and from outside. Returns what the graphics card complains about. */
-  private async test(sun = false): Promise<string> { const P = this.probe; if (!P) return ''; for (const mode of ['cockpit', 'trackside'] as const) { const why = await tryOut(this.gpu.device, () => { P.set(sun ? 560 : 150); if (mode === 'trackside') { P.view.mode = mode; P.view.inCar = null; P.view.matrix[14] += .9; } for (let k = 0; k < 2; k++) this.draw(P, P.hud, DEFAULT_SETTINGS, k / 60, 1 / 60, true); }); if (why) return why; } return ''; }
+  private async test(sun = false): Promise<string> {
+    const P = this.probe;
+    if (!P) return '';
+    for (const mode of ['cockpit', 'trackside'] as const) {
+      const why = await tryOut(this.gpu.device, () => {
+        P.set(sun ? 560 : 150);
+        if (mode === 'trackside') { P.view.mode = mode; P.view.inCar = null; P.view.matrix[14] += .9; }
+        for (let k = 0; k < (this.quickBoot ? 1 : 2); k++) this.draw(P, P.hud, DEFAULT_SETTINGS, k / 60, 1 / 60, true);
+      });
+      if (why) return why;
+    }
+    return '';
+  }
   /** The parts that the renderer loads by itself: film, car, plants. Whichever is broken goes. */
   private async checkCore(without: string[]) {
     const R = this.R, off: Record<string, () => void> = { film: () => { R.useFilm = false; }, plants: () => { const k = R.parts.findIndex(p => p.name === 'plants'); if (k >= 0) R.parts.splice(k, 1); }, car: () => { R.car.car.sets.clear(); R.car.options.hull = false; } }; for (const n of without) off[n]?.();

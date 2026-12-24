@@ -1,5 +1,6 @@
 /** Water on the windscreen: simulation of the drops, wiper, textures and bindings for the glass shader (glass.wgsl). docs/rain.md explains the whole. */
 import { isPhone, mobileRender } from '../core/texture-budget';
+import { Loader } from '../core/loader';
 import { BOX, SURFACE, SURFACE_WGSL, inset, planeOfSweep } from './surface';
 import { Wiper } from './wiper';
 import simCode from './sim.wgsl?raw';
@@ -43,7 +44,13 @@ export class Rain {
   private pipes: Record<string, GPUComputePipeline> = {}; private simGroup: GPUBindGroup; private splat!: Record<string, GPURenderPipeline>; private splatGroup: GPUBindGroup; private trackGroup: GPUBindGroup; private mipSteps: GPUBindGroup[] = []; private mipPipe: GPUComputePipeline; private counters: GPUBuffer; private readBuf: GPUBuffer; private reading = false; private sampler: GPUSampler; private grime: GPUTexture;
   private behind: { key: GPUTextureView | null; open: GPUTextureView | null; w: number; h: number; tex: GPUTexture; groups: GPUBindGroup[]; sizes: number[][] } | null = null; private firstPipe: GPUComputePipeline; private downPipe: GPUComputePipeline; private bound = new WeakMap<GPUTextureView, WeakMap<GPUTextureView, GPUBindGroup>>(); private n: number; private streaks: { r: number; w: number; s: number; at: number; next: number }[] = []; private micro: [number, number, number] = [Math.ceil(SX / beadPitch), Math.ceil(SY / beadPitch), beadPitch];
 
-  static async create(device: GPUDevice, base = 'assets/', o: RainOptions = {}): Promise<Rain> { const r = new Rain(device, o); await Promise.all([r.compile(), r.windows(base)]); r.reset(); return r; }
+  static async create(device: GPUDevice, assets: Loader | string = 'assets/', o: RainOptions = {}): Promise<Rain> {
+    const loader = typeof assets === 'string' ? new Loader(assets.replace(/\/?$/, '/')) : assets;
+    const r = new Rain(device, o);
+    await Promise.all([r.compile(), r.windows(loader)]);
+    r.reset();
+    return r;
+  }
 
   private constructor(private d: GPUDevice, private o: RainOptions) {
     const n = this.n = o.drops ?? DROPS, S = GPUBufferUsage, T = GPUTextureUsage, buf = (size: number, usage: number, label: string) => d.createBuffer({ size, usage: usage | S.COPY_DST, label: 'rain ' + label }); this.rnd = new Random(1); this.lastAngle = this.wiper.angle;
@@ -87,8 +94,9 @@ export class Rain {
   private panes: { vb: GPUBuffer; ib: GPUBuffer; count: number } | null = null; private sidePipes = new Map<string, { whole: GPURenderPipeline; broken: GPURenderPipeline; panes: GPUBindGroupLayout }>();
   /** State of the five panes (PaneNow in render/wgsl/cracks.wgsl), as long as one of them is broken. */
   broken: GPUBuffer | null = null; private brokenGroup: { buffer: GPUBuffer; group: GPUBindGroup } | null = null;
-  private async windows(base: string) {
-    const r = await fetch(base + 'rain/panes.json'); if (!r.ok) throw new Error(`${r.status} panes`); const j = await r.json() as { vertices: number[]; indices: number[] }, d = this.d, up = (a: Float32Array | Uint16Array, usage: number) => { const b = d.createBuffer({ size: (a.byteLength + 3) & ~3, usage: usage | GPUBufferUsage.COPY_DST, label: 'windows' }), pad = new Uint8Array((a.byteLength + 3) & ~3); pad.set(new Uint8Array(a.buffer)); d.queue.writeBuffer(b, 0, pad); return b; };
+  private async windows(loader: Loader) {
+    const j = await loader.json<{ vertices: number[]; indices: number[] }>('rain/panes.json');
+    const d = this.d, up = (a: Float32Array | Uint16Array, usage: number) => { const b = d.createBuffer({ size: (a.byteLength + 3) & ~3, usage: usage | GPUBufferUsage.COPY_DST, label: 'windows' }), pad = new Uint8Array((a.byteLength + 3) & ~3); pad.set(new Uint8Array(a.buffer)); d.queue.writeBuffer(b, 0, pad); return b; };
     this.panes = { vb: up(new Float32Array(j.vertices), GPUBufferUsage.VERTEX), ib: up(new Uint16Array(j.indices), GPUBufferUsage.INDEX), count: j.indices.length };
   }
   /** Drops on the side windows and the rear window, over the panes that the car has drawn before. The pass has a depth buffer (depth32float, reversed: near / distance), it is only read; formats = its colour targets, the first one is the picture.

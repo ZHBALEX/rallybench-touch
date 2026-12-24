@@ -62,7 +62,16 @@ export class Renderer {
     this.car = new CarLayer(this); this.parts.unshift(this.car.part());
   }
 
-  async load(loader: Loader) { this.film = await FilmPost.create(this.gpu.device, loader.base, this.gpu.canvasFormat).catch(e => { console.warn('no film look:', String(e)); return null; }); this.ambient = await loadAmbient(this.gpu, loader, this.textures); this.bindFrame(); await Promise.all([this.scatter.load(loader, this.textures).catch(e => console.warn('no plants yet:', String(e))), this.car.load(loader)]); }
+  async load(loader: Loader) {
+    // Film pipelines and ambient maps are independent. Both use the same
+    // manifest and cache, and neither needs the scene's frame bind group.
+    [this.film, this.ambient] = await Promise.all([
+      FilmPost.create(this.gpu.device, loader, this.gpu.canvasFormat).catch(e => { console.warn('no film look:', String(e)); return null; }),
+      loadAmbient(this.gpu, loader, this.textures),
+    ]);
+    this.bindFrame();
+    await Promise.all([this.scatter.load(loader, this.textures).catch(e => console.warn('no plants yet:', String(e))), this.car.load(loader)]);
+  }
   bindFrame() {
     const a = this.ambient, v = (t: GPUTexture, dimension?: GPUTextureViewDimension) => t.createView(dimension ? { dimension } : {});
     this.group = this.gpu.device.createBindGroup({ layout: this.frameLayout, label: 'frame', entries: [{ binding: 0, resource: { buffer: this.frameBuf } }, { binding: 1, resource: { buffer: this.viewBuf, size: VIEW_BYTES } }, { binding: 2, resource: this.samplers[0] }, { binding: 3, resource: this.samplers[1] }, { binding: 4, resource: this.samplers[2] }, { binding: 5, resource: v(this.noise) }, { binding: 6, resource: v(this.sunMap, '2d-array') }, { binding: 7, resource: { buffer: this.sunBuf } }, { binding: 8, resource: v(this.sunBaked.volume, '3d') }, { binding: 9, resource: v(this.sunBaked.ground) }, { binding: 15, resource: v(this.sunBaked.height) }, { binding: 10, resource: { buffer: a.params } }, { binding: 11, resource: v(a.volume) }, { binding: 12, resource: v(a.open) }, { binding: 13, resource: v(a.sky) }, { binding: 14, resource: v(a.ground) }] });

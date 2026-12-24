@@ -1,4 +1,5 @@
 import { setupTouch, touchMode } from '../touch';
+import { mobileRender } from '../core/texture-budget';
 /**
  * The application: start, loading, one loop, settings, pause, end. docs/app.md describes the whole.
  *
@@ -63,21 +64,41 @@ export class App {
   private stop() { this.dead = true; cancelAnimationFrame(this.raf); this.sound.hide(true); }
 
   private async load() {
-    const p = this.p, loading = new Loading((x, step, detail) => this.ui?.loading(x, step, detail), () => this.files.note, () => this.files.online); this.times = loading.times; if (!navigator.gpu) throw new Unsupported('This browser has no WebGPU.'); const gpu = this.gpu = await initGpu(r => this.lost(r)), loader = this.files; loader.onProgress = loading.arrived; await loader.init();
+    const p = this.p, loading = new Loading((x, step, detail) => this.ui?.loading(x, step, detail), () => this.files.note, () => this.files.online); this.times = loading.times; if (!navigator.gpu) throw new Unsupported('This browser has no WebGPU.'); const gpu = this.gpu = await initGpu(r => this.lost(r)), loader = this.files; loader.onProgress = loading.arrived; await loader.init(p.audio);
     const track = this.track = await loading.run('Stage', 2, async () => { const [a, b] = await Promise.all([loader.pack('stage/track.pack'), loader.pack('stage/run.pack')]), [x, y, z] = await Promise.all([a.get('x'), a.get('y'), a.get('z')]); this.ui?.setTrack(x, y, z, a.meta.length); return Track.from(a, b); }); if (this.ui) this.ui.board = () => fingerprint(track);
-    const S = this.scene = new Scene(gpu, this.canvas, track, p, { w: p.w, h: p.h }); if (p.car) S.R.car.car.folder = p.car; this.stats = new Stats(S.R, this.pace); this.hooks();
+    // Keep full checks for diagnostic runs. The regular self-driving tour
+    // sets p.test too, but has no scripted step, starting point or test flag.
+    const tour = p.auto && p.film === null && p.s === null && p.step === null && !p.keys && !new URLSearchParams(location.search).has('test');
+    const quickBoot = mobileRender() && !import.meta.env.DEV && !p.no.length && (!p.test || tour);
+    const S = this.scene = new Scene(gpu, this.canvas, track, p, { w: p.w, h: p.h }, quickBoot); if (p.car) S.R.car.car.folder = p.car; this.stats = new Stats(S.R, this.pace); this.hooks();
     await Promise.all([S.load(loader, loading, p.no), p.audio ? loading.tryRun('Sound', 1, () => this.sound.load(loader)) : null]);
     if (p.film !== null) { this.film = new FilmMoment(track, p.shot); await this.settleSize(); return; }
     this.game = new Game(track, null, this.settings); this.game.counts = !p.test; if (p.cam) this.game.camera = this.game.menuCamera = p.cam; await loading.run('Shaders', 2, () => this.warmUp(x => loading.part('Shaders', x))); this.use(this.settings); loader.release();
   }
 
-  /** Everything that will be drawn is drawn once behind the loading screen: shaders are compiled, textures arrive, buffers get their size. */
+  /** Compile camera and weather paths before the first visible frame. */
   private async warmUp(tell: (done: number) => void) {
-    const G = this.game!, S = this.scene, st = this.settings; await this.settleSize(); const places: [number, Settings['quality'] | null, typeof G.camera][] = this.p.test ? [[Math.max(this.p.s ?? 20, 11), null, 'cockpit']] : [[20, null, 'cockpit'], [520, null, 'cockpit'], [560, null, 'chase'], [900, null, 'trackside'], [1200, null, 'cockpit'], [1200, null, 'trackside'], [60, null, 'trackside']];
-    let n = 0; const steps = places.length + 4; for (const [s, , cam] of places) { tell(n++ / steps); G.demo(s); G.camera = cam; for (let k = 0; k < 3; k++) { G.update(1 / 60); this.time += 1 / 60; S.fit(st.maxPixels, this.first, this.pace.scale, performance.now()); S.draw(G, G.hud, st, this.time, 1 / 60); } await S.done(); await nextFrame(); if (this.dead) return; }
+    const G = this.game!, S = this.scene, st = this.settings;
+    await this.settleSize();
+    const places: [number, typeof G.camera][] = S.quickBoot
+      ? [[20, 'cockpit'], [560, 'chase'], [1200, 'trackside']]
+      : this.p.test ? [[Math.max(this.p.s ?? 20, 11), 'cockpit']]
+      : [[20, 'cockpit'], [520, 'cockpit'], [560, 'chase'], [900, 'trackside'], [1200, 'cockpit'], [1200, 'trackside'], [60, 'trackside']];
+    let n = 0;
+    const steps = places.length + 4;
+    const draw = (size: number) => {
+      G.update(1 / 60); this.time += 1 / 60;
+      S.fit(st.maxPixels, size, this.pace.scale, performance.now());
+      S.draw(G, G.hud, st, this.time, 1 / 60);
+    };
+    for (const [s, cam] of places) {
+      tell(n++ / steps); G.demo(s); G.camera = cam;
+      for (let k = 0; k < (S.quickBoot ? 1 : 3); k++) draw(this.first);
+      await S.done(); await nextFrame(); if (this.dead) return;
+    }
     await this.calibrate(() => tell(n++ / steps)); if (this.dead) return; this.choose(); this.preset(); G.camera = this.p.cam ?? 'cockpit'; G.toMenu(); S.restart(G);
-    // the pictures in the size that was chosen
-    for (let k = 0; k < 3; k++) { G.update(1 / 60); this.time += 1 / 60; S.fit(st.maxPixels, this.pace.size, this.pace.scale, performance.now()); S.draw(G, G.hud, this.settings, this.time, 1 / 60); await S.done(); }
+    // Retain all three temporal history frames at the final size.
+    for (let k = 0; k < 3; k++) { draw(this.pace.size); if (!S.quickBoot || k === 2) await S.done(); }
   }
   private async settleSize() {
     this.pace.fixed = this.p.scale; this.pace.hz = this.p.hz; this.preset(); await nextFrame(); const S = this.scene, c = S.canvas, k = devicePixelRatio || 1, side = Math.max(c.clientWidth, c.clientHeight) * k, seen = Math.min(1, this.settings.maxPixels / side); this.first = this.film || this.p.w || this.pace.fixed !== null ? 1 : Math.min(1, Math.sqrt(MODERATE / Math.max(1, c.clientWidth * c.clientHeight * k * k * seen * seen))); S.fit(this.settings.maxPixels, this.first, this.pace.scale, performance.now());
@@ -89,14 +110,26 @@ export class App {
     this.pace.frameLimit = touchMode() ? this.settings.frameLimit ?? 60 : 0;
     const q = PRESETS[this.settings.quality]; this.pace.use(this.p.w ? { ...q, size: 1 } : q, gently); this.scene.quality(q); }
 
-  /** What does the picture cost on this machine? Three sizes, a third of a second each. The car stands at the start line and the camera sits in it: what the player sees first. */
+  /** Measure all three sizes on the current GPU. On mobile the preset is
+   * already chosen, but the resolution controller still needs the cost split. */
   private async calibrate(tell: () => void) {
     const P = this.pace, G = this.game!, S = this.scene, T = S.R.timer, st = this.settings, lo = .6; if (P.fixed !== null) return; G.restart(); G.camera = 'cockpit'; S.restart(G);
     // the quarter of the quickest pictures: other programs can only make them slower
     const time = async (size: number, scale: number) => {
       tell();
-      const one = () => { G.update(1 / 60); this.time += 1 / 60; S.fit(st.maxPixels, size, scale, performance.now()); S.draw(G, G.hud, st, this.time, 1 / 60); return S.done(); }, list: number[] = [], t0 = performance.now(); for (let k = 0; k < 4; k++) await one();
-      for (let n = 0; n < 20 && (n < 6 || performance.now() - t0 < 350); n++) { delete T.ms['(gpu)']; const t1 = performance.now(); await one(); const wall = performance.now() - t1; if (T.ms['(gpu)'] === undefined) await new Promise(r => setTimeout(r)); list.push(T.ms['(gpu)'] ?? wall); } await nextFrame(); return list.sort((x, y) => x - y)[list.length >> 2];
+      const one = () => { G.update(1 / 60); this.time += 1 / 60; S.fit(st.maxPixels, size, scale, performance.now()); S.draw(G, G.hud, st, this.time, 1 / 60); return S.done(); };
+      const list: number[] = [], t0 = performance.now();
+      for (let k = 0; k < (S.quickBoot ? 2 : 4); k++) await one();
+      for (let n = 0; n < (S.quickBoot ? 4 : 20); n++) {
+        if (n >= 6 && performance.now() - t0 >= 350) break;
+        delete T.ms['(gpu)'];
+        const t1 = performance.now(); await one();
+        const wall = performance.now() - t1;
+        if (T.ms['(gpu)'] === undefined && (!S.quickBoot || this.gpu.timestamps)) await new Promise(r => setTimeout(r));
+        list.push(T.ms['(gpu)'] ?? wall);
+      }
+      await nextFrame();
+      return list.sort((x, y) => x - y)[list.length >> 2];
     };
     // the small size tells what does not depend on the number of pixels
     const Z = this.first, small = Z * .35, a = await time(Z, 1), b = await time(Z, lo), c = this.p.w ? b * .3 : await time(small, lo); if (this.dead) return; P.learn(shares(a, b, c, Z, this.p.w ? 0 : small, lo));

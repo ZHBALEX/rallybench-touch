@@ -17,7 +17,7 @@
   "scripts": {
     "dev": "vite --port 5199 --strictPort",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && node tools/mobile-vegetation.mjs && node tools/manifest.mjs dist/assets drop=car_dummy && node tools/check_release.mjs dist",
+    "build": "tsc --noEmit && vite build && node tools/mobile-vegetation.mjs && node tools/mobile-textures.mjs dist/assets && node tools/compact-packs.mjs dist/assets && node tools/manifest.mjs dist/assets drop=car_dummy && node tools/startup.mjs && node tools/check_release.mjs dist",
     "preview": "vite preview --port 5198 --strictPort",
     "shot": "node tools/shot.mjs",
     "bench": "node tools/bench.mjs",
@@ -27,6 +27,7 @@
   "devDependencies": {
     "@webgpu/types": "^0.1.74",
     "puppeteer-core": "^26.3.0",
+    "sharp": "0.34.5",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   },

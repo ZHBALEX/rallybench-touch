@@ -5,7 +5,7 @@ import type { Loader } from '../core/loader';
 import type { Pack } from '../core/pack';
 import { DEPTH, HDR, depthState, entry, layoutOf } from './layouts';
 import type { Textures } from '../core/textures';
-import { isPhone, mobileRender } from '../core/texture-budget';
+import { isPhone, compactAssets } from '../core/texture-budget';
 import cullCode from './wgsl/scatter_cull.wgsl?raw';
 import vegCode from './wgsl/scatter.wgsl?raw';
 import shadeCode from './wgsl/scatter_shade.wgsl?raw';
@@ -35,7 +35,7 @@ export class ScatterView {
 }
 
 export class Scatter {
-  private readonly compact = mobileRender();
+  private readonly compact = compactAssets();
   private readonly phone = this.compact && isPhone();
   private vb!: GPUBuffer; private ib!: GPUBuffer; private inst!: GPUBuffer; private sd!: GPUBuffer; private variantBuf!: GPUBuffer; private partBuf!: GPUBuffer; private buckets: Bucket[] = []; private listSize = 0; private argsInit!: Uint32Array; private zero!: GPUBuffer;
   private cullLayout: GPUBindGroupLayout; private drawLayout: GPUBindGroupLayout; private matLayout: GPUBindGroupLayout; private cullPipe!: GPUComputePipeline; private finishPipe!: GPUComputePipeline; private material!: GPUBindGroup; private white: GPUTexture;

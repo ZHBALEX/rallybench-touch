@@ -1,7 +1,7 @@
 /** Draws the wiper of rain/glass.pack. Through the glass: prepare() draws it into a small layer with smooth edges, draw() puts that layer over the picture, smeared along the way of the blade like the shutter of a film camera does it.
     From outside: solid() draws the parts like any other mesh. */
 import { mat4, norm, type Mat4 } from '../core/math';
-import { loadPack } from '../core/pack';
+import { Loader } from '../core/loader';
 import { SURFACE } from './surface';
 import { wiperFrames, type Wiper } from './wiper';
 import type { GlassView } from './rain';
@@ -19,15 +19,57 @@ export class WiperView {
   private meta!: GlassMeta; private parts: PartMeta[] = []; private inv: Mat4[] = []; private u: GPUBuffer; private data = new Float32Array(160); private ints = new Uint32Array(this.data.buffer); private module: GPUShaderModule; private layout: GPUBindGroupLayout; private layerPipe!: GPURenderPipeline; private solidPipes = new Map<string, GPURenderPipeline>(); private overPipes = new Map<string, GPURenderPipeline>(); private tex: GPUTexture[] = []; private shapes!: GPUBuffer; private smp: GPUSampler;
   private color: GPUTexture | null = null; private depth!: GPUTexture; private layer!: GPUTexture; private groups = new WeakMap<GPUTextureView, [GPUBindGroup, GPUBindGroup]>(); private none: GPUTexture; private last: [GPUBindGroup, GPUBindGroup] | null = null; private seen = false; private downPipe!: GPUComputePipeline; private downs: GPUBindGroup[] = [];
 
-  static async create(device: GPUDevice, base = 'assets/'): Promise<WiperView> { const w = new WiperView(device); await w.load(base); return w; }
+  static async create(device: GPUDevice, assets: Loader | string = 'assets/'): Promise<WiperView> {
+    const loader = typeof assets === 'string' ? new Loader(assets.replace(/\/?$/, '/')) : assets;
+    const w = new WiperView(device);
+    await w.load(loader);
+    return w;
+  }
   private constructor(private d: GPUDevice) {
     const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT; this.module = d.createShaderModule({ code, label: 'wiper' }); this.u = d.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST, label: 'wiper' }); this.smp = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
     this.layout = d.createBindGroupLayout({ label: 'wiper', entries: [{ binding: 0, visibility: V | F, buffer: {} }, { binding: 1, visibility: F, sampler: {} }, { binding: 2, visibility: F, texture: { viewDimension: 'cube' } }, ...[3, 4, 5].map(binding => ({ binding, visibility: F, texture: {} })), { binding: 6, visibility: V, buffer: { type: 'read-only-storage' } }, { binding: 7, visibility: F, texture: {} }] }); this.none = d.createTexture({ size: [1, 1], format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING });
   }
-  private async load(base: string) {
-    const d = this.d, U = GPUBufferUsage, p = await loadPack<GlassMeta>(base + 'rain/glass.pack'), up = (b: Uint8Array, usage: number, label: string) => { const g = d.createBuffer({ size: (b.byteLength + 3) & ~3, usage: usage | U.COPY_DST, label }); d.queue.writeBuffer(g, 0, b as BufferSource); return g; };
-    const picture = async (n: string, srgb: boolean) => { const r = await fetch(`${base}rain/wiper_${n}.avif`); if (!r.ok) throw new Error(`${r.status} wiper_${n}`); const b = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), levels = 6, t = d.createTexture({ label: 'wiper ' + n, size: [b.width, b.height], mipLevelCount: levels, format: srgb ? 'rgba8unorm-srgb' : 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }); for (let l = 0; l < levels; l++) { const w = b.width >> l, h = b.height >> l, s = l ? await createImageBitmap(b, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : b; d.queue.copyExternalImageToTexture({ source: s }, { texture: t, mipLevel: l }, [w, h]); } return t; };
-    const [vb, ib, sh, ...tex] = await Promise.all([p.bytes('vb'), p.bytes('ib'), p.bytes('shapes'), picture('base', true), picture('nrm', false), picture('orm', false)]); this.vb = up(vb, U.VERTEX, 'glass and wiper'); this.ib = up(ib, U.INDEX, 'glass and wiper'); this.shapes = up(sh, U.STORAGE, 'blade shapes'); this.tex = tex; this.meta = p.meta;
+  private async load(loader: Loader) {
+    const d = this.d, U = GPUBufferUsage;
+    const up = (b: Uint8Array, usage: number, label: string) => {
+      const g = d.createBuffer({ size: (b.byteLength + 3) & ~3, usage: usage | U.COPY_DST, label });
+      d.queue.writeBuffer(g, 0, b as BufferSource);
+      return g;
+    };
+    const geometry = async () => {
+      const pack = await loader.pack<GlassMeta>('rain/glass.pack');
+      const [vb, ib, sh] = await Promise.all([pack.bytes('vb'), pack.bytes('ib'), pack.bytes('shapes')]);
+      return { pack, vb, ib, sh };
+    };
+    const picture = async (n: string, srgb: boolean) => {
+      const bytes = await loader.bytes(`rain/wiper_${n}.avif`);
+      const options = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } as const;
+      const b = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/avif' }), options);
+      try {
+        const levels = 6;
+        const t = d.createTexture({
+          label: 'wiper ' + n, size: [b.width, b.height], mipLevelCount: levels,
+          format: srgb ? 'rgba8unorm-srgb' : 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        d.queue.copyExternalImageToTexture({ source: b }, { texture: t }, [b.width, b.height]);
+        for (let l = 1; l < levels; l++) {
+          const w = b.width >> l, h = b.height >> l;
+          const mip = await createImageBitmap(b, { ...options, resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+          try { d.queue.copyExternalImageToTexture({ source: mip }, { texture: t, mipLevel: l }, [w, h]); }
+          finally { mip.close(); }
+        }
+        return t;
+      } finally { b.close(); }
+    };
+    const [{ pack: p, vb, ib, sh }, ...tex] = await Promise.all([
+      geometry(), picture('base', true), picture('nrm', false), picture('orm', false),
+    ]);
+    this.vb = up(vb, U.VERTEX, 'glass and wiper');
+    this.ib = up(ib, U.INDEX, 'glass and wiper');
+    this.shapes = up(sh, U.STORAGE, 'blade shapes');
+    this.tex = tex;
+    this.meta = p.meta;
     const g = p.meta.nodes.find(n => n.name === 'WS_GLASS')!; this.pane = { first: g.draws[0].first, count: g.draws[0].count, lo: g.lo, size: g.size }; this.parts = PARTS.map(k => p.meta.nodes.find(n => n.name === k)!); this.inv = this.parts.map(n => { const m = mat4.create(); for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) m[k * 4 + i] = n.axes[k][i]; for (let i = 0; i < 3; i++) m[12 + i] = n.pivot[i]; return mat4.invert(mat4.create(), m); });
     this.downPipe = await d.createComputePipelineAsync({ label: 'wiper levels', layout: 'auto', compute: { module: d.createShaderModule({ code: mipCode, label: 'wiper levels' }), entryPoint: 'down' } });
     this.layerPipe = await d.createRenderPipelineAsync({ label: 'wiper layer', layout: d.createPipelineLayout({ bindGroupLayouts: [this.layout] }), vertex: { module: this.module, entryPoint: 'part_layer', buffers: BUFFERS }, fragment: { module: this.module, entryPoint: 'paint', targets: [{ format: HDR }] }, primitive: { cullMode: 'back' }, depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'greater' }, multisample: { count: 4 } });

@@ -1,7 +1,7 @@
 /** Pictures to GPU textures: decode, mip-maps and block compression (BC7, BC5, BC4) in compute shaders at load time. */
 import type { Gpu } from './gpu';
 import { shader } from './gpu';
-import { firstMip, mobileSide, touchMode } from './texture-budget';
+import { firstMip, mobileSide, compactAssets } from './texture-budget';
 
 /** What the picture means:  'color' sRGB, 'data' linear RGBA, 'normal' xy in RG (z is rebuilt), 'gray' one channel (red). */
 export type Kind = 'color' | 'data' | 'normal' | 'gray';
@@ -91,7 +91,7 @@ export interface TextureOptions { kind: Kind; /** false = one level only */ mips
 
 export class Textures {
   private mipPipe: GPUComputePipeline; private bcPipe: GPUComputePipeline; private modes: Record<string, GPUBuffer> = {}; bytes = 0;
-  private readonly compact = touchMode();
+  private readonly compact = compactAssets();
   constructor(private gpu: Gpu) {
     const d = gpu.device; this.mipPipe = d.createComputePipeline({ layout: 'auto', compute: { module: shader(d, MIP, 'mip') }, label: 'mip' }); this.bcPipe = d.createComputePipeline({ layout: 'auto', compute: { module: shader(d, BC, 'bc') }, label: 'bc' });
     for (const [k, v] of [['data', 0], ['gray', 0], ['color', 1], ['normal', 2]] as const) { const b = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); d.queue.writeBuffer(b, 0, new Uint32Array([v, 0, 0, 0])); this.modes[k] = b; }
@@ -148,27 +148,66 @@ export class Textures {
     // block compressed levels must be made of whole blocks at level 0 only; smaller levels are padded
     const out = d.createTexture({ size: [outW, outH, layers], format: fmt, mipLevelCount: mips - first, usage: U.TEXTURE_BINDING | U.COPY_DST, label: o.label });
     const tmp = d.createTexture({ size: [w, h], format: 'rgba8unorm', mipLevelCount: mips, usage: U.TEXTURE_BINDING | U.STORAGE_BINDING | U.COPY_DST | U.COPY_SRC | U.RENDER_ATTACHMENT, label: 'staging' });
-    const unit = o.kind === 'gray' ? 8 : 16, trash: GPUBuffer[] = []; let bytes = 0;
+    // Each layer uses the same staging texture and the same mip dimensions.
+    // Make one set of views, bind groups and compressor parameters per mip.
+    // Each dispatch is copied before the next, so even an eight-layer array
+    // needs just one scratch buffer the size of its largest compressed level.
+    const unit = o.kind === 'gray' ? 8 : 16, trash: GPUBuffer[] = [];
+    const views = Array.from({ length: mips }, (_, m) => tmp.createView({ baseMipLevel: m, mipLevelCount: 1 }));
+    const chain = views.slice(1).map((view, m) => d.createBindGroup({
+      layout: this.mipPipe.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: views[m] }, { binding: 1, resource: view },
+        { binding: 2, resource: { buffer: this.modes[o.kind] } },
+      ],
+    }));
+    const blocks = comp ? d.createBuffer({
+      size: Math.ceil(outW / 64) * 16 * Math.ceil(outH / 4) * 16,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    }) : null;
+    if (blocks) trash.push(blocks);
+    const levels = views.slice(first).map((view, level) => {
+      const m = level + first, mw = Math.max(1, w >> m), mh = Math.max(1, h >> m);
+      const bw = Math.ceil(mw / 4), bh = Math.ceil(mh / 4), row = Math.ceil(bw / 16) * 16;
+      let group: GPUBindGroup | null = null;
+      if (blocks) {
+        const u = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        trash.push(u);
+        d.queue.writeBuffer(u, 0, new Uint32Array([row, unit === 8 || o.kind === 'normal' ? 1 : 0, bh, bw]));
+        group = d.createBindGroup({ layout: this.bcPipe.getBindGroupLayout(0), entries: [
+          { binding: 0, resource: view }, { binding: 1, resource: { buffer: blocks } },
+          { binding: 2, resource: { buffer: u } },
+        ] });
+      }
+      return { m, level, mw, mh, bw, bh, row, group };
+    });
     for (let layer = 0; layer < layers; layer++) {
       if ('data' in img) d.queue.writeTexture({ texture: tmp }, img.data as BufferSource, { offset: layer * h * w * 4, bytesPerRow: w * 4, rowsPerImage: h }, [w, h]);
       else d.queue.copyExternalImageToTexture({ source: list ? list[layer] : img, origin: [0, list ? 0 : layer * h] }, { texture: tmp, premultipliedAlpha: false }, [w, h]);
       const enc = d.createCommandEncoder();
       for (let m = 1; m < mips; m++) {
-        const p = enc.beginComputePass(); p.setPipeline(this.mipPipe); p.setBindGroup(0, d.createBindGroup({ layout: this.mipPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tmp.createView({ baseMipLevel: m - 1, mipLevelCount: 1 }) }, { binding: 1, resource: tmp.createView({ baseMipLevel: m, mipLevelCount: 1 }) }, { binding: 2, resource: { buffer: this.modes[o.kind] } }] }));
+        const p = enc.beginComputePass();
+        p.setPipeline(this.mipPipe); p.setBindGroup(0, chain[m - 1]);
         p.dispatchWorkgroups(Math.ceil(Math.max(1, w >> m) / 8), Math.ceil(Math.max(1, h >> m) / 8)); p.end();
       }
-      for (let m = first; m < mips; m++) {
-        const level = m - first;
-        const mw = Math.max(1, w >> m), mh = Math.max(1, h >> m); if (!comp) { enc.copyTextureToTexture({ texture: tmp, mipLevel: m }, { texture: out, mipLevel: level, origin: [0, 0, layer] }, [mw, mh]); bytes += mw * mh * 4; continue; }
-        const bw = Math.ceil(mw / 4), bh = Math.ceil(mh / 4), row = Math.ceil(bw / 16) * 16, st = d.createBuffer({ size: row * bh * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), u = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); trash.push(st, u);
-        d.queue.writeBuffer(u, 0, new Uint32Array([row, unit === 8 || o.kind === 'normal' ? 1 : 0, bh, bw])); const p = enc.beginComputePass(); p.setPipeline(this.bcPipe);
-        p.setBindGroup(0, d.createBindGroup({ layout: this.bcPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tmp.createView({ baseMipLevel: m, mipLevelCount: 1 }) }, { binding: 1, resource: { buffer: st } }, { binding: 2, resource: { buffer: u } }] })); p.dispatchWorkgroups(Math.ceil(bw / 8), Math.ceil(bh / 8)); p.end();
-        if (unit === 16) enc.copyBufferToTexture({ buffer: st, bytesPerRow: row * 16, rowsPerImage: bh }, { texture: out, mipLevel: level, origin: [0, 0, layer] }, [bw * 4, bh * 4]); else this.copyHalf(enc, st, out, level, layer, row, bw, bh, trash);
-        bytes += bw * bh * unit;
+      for (const { m, level, mw, mh, bw, bh, row, group } of levels) {
+        if (!blocks || !group) {
+          enc.copyTextureToTexture({ texture: tmp, mipLevel: m }, { texture: out, mipLevel: level, origin: [0, 0, layer] }, [mw, mh]);
+          this.bytes += mw * mh * 4;
+          continue;
+        }
+        const p = enc.beginComputePass();
+        p.setPipeline(this.bcPipe); p.setBindGroup(0, group);
+        p.dispatchWorkgroups(Math.ceil(bw / 8), Math.ceil(bh / 8)); p.end();
+        if (unit === 16) enc.copyBufferToTexture({ buffer: blocks, bytesPerRow: row * 16, rowsPerImage: bh }, { texture: out, mipLevel: level, origin: [0, 0, layer] }, [bw * 4, bh * 4]);
+        else this.copyHalf(enc, blocks, out, level, layer, row, bw, bh, trash);
+        this.bytes += bw * bh * unit;
       }
       d.queue.submit([enc.finish()]);
     }
-    tmp.destroy(); d.queue.onSubmittedWorkDone().then(() => trash.forEach(b => b.destroy())); this.bytes += bytes; return out;
+    // After submission destruction is safe, including with queued GPU work.
+    tmp.destroy();
+    for (const buffer of trash) buffer.destroy();
+    return out;
   }
 
   /** BC4 uses 8 byte blocks, the compressor writes 16: keep the first half. */
