@@ -54,13 +54,28 @@ figure:focus-within{outline:2px solid #ffc244;outline-offset:3px}
 <div class="stats" aria-live="polite"><span id="location"></span><strong id="values"></strong></div>
 <p id="results">计数范围为主视角里的树木、草丛和路面散落物。四帧合计减少 64.1% 的三角面，车辆、道路和天空不计入。这一比例不代表帧率提升幅度。</p>
 <p>截图取自电脑 Edge 的 WebGPU 手机模拟环境，视口为 844 × 390，像素比为 2。两版使用相同的 1280 × 591 输出、960 × 444 场景分辨率和固定的模拟步长。实际帧率取决于设备。</p>
+<p><a id="stream-link" href="?stream=1">查看分段加载和一次加载的同帧对比 →</a></p>
 <p><a id="other" href="?load=1">查看加载优化前后的同帧画面 →</a></p>
 <footer><span><a href="https://github.com/matthewthedude/rallybench">Trollvei 84 by @matthewabides</a> · <a href="../licences.txt">CC BY 4.0</a></span><a href="https://github.com/ZHBALEX/rallybench-touch">移动适配与测试 · ZHBALEX</a></footer>
 </main>
 <script>
 const records=[[120,343,845549,298538],[430,480,883710,319169],[815,668,879402,334191],[1330,856,833696,284197]];
 const find=s=>document.querySelector(s);
-const speed=new URLSearchParams(location.search).get('load')==='1';
+const query=new URLSearchParams(location.search);
+const stream=query.get('stream')==='1';
+const speed=!stream && query.get('load')==='1';
+if(stream){
+  find('h1').textContent='按路段加载，林道细节保住了吗？';
+  find('h1+p').textContent='拖动分界线。左边一次载入整条赛道，右边只载入附近路段的细节。';
+  find('.before').textContent='整条载入';
+  find('.after').textContent='分段加载';
+  find('#left').alt='完整加载的赛道';
+  find('#right').alt='分段加载的赛道';
+  find('input').setAttribute('aria-label','显示完整加载画面的比例');
+  find('#stream-link').parentElement.hidden=true;
+  find('#results').textContent='四组截图中，道路和植被的可见三角面数量都与整条载入时一致。首批道路、地形和植被布置数据从 24.4 MB 减到 8.1 MB。完整跑完后会用到全部路段，因分段边界和远景数据需要少量重复存储，全程下载量会略有增加。';
+  find('header a').href='../?stream=1';
+}
 if(speed){
   find('h1').textContent='加载提速前后，画面有什么变化？';
   find('#other').href='./';
@@ -72,11 +87,16 @@ slider.oninput=()=>find('figure').style.setProperty('--x',slider.value+'%');
 let pick=0;
 async function select(i){
   const [frame,station,a,b]=records[i], ticket=++pick;
-  const paths=speed?['load-before'+frame+'.jpg','load-after'+frame+'.jpg']:['base'+frame+'.jpg','new'+frame+'.jpg'];
+  const paths=stream?['stage-full'+frame+'.jpg','stage-stream'+frame+'.jpg']:speed?['load-before'+frame+'.jpg','load-after'+frame+'.jpg']:['base'+frame+'.jpg','new'+frame+'.jpg'];
   await Promise.all(paths.map(src=>{const img=new Image();img.src=src;return img.decode().catch(()=>null)}));
   if(ticket!==pick)return;
   find('#left').src=paths[0];find('#right').src=paths[1];
   buttons.forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+  if(stream){
+    find('#location').textContent=station+' 米 · 第 '+frame+' 帧';
+    find('#values').textContent='载入详细路段 '+[5,6,5,5][i]+' / 10';
+    return;
+  }
   if(speed){
     find('#location').textContent=station+' 米 · 第 '+frame+' 帧';
     find('#values').textContent='首次进入菜单  39.6 → 21.9 秒';
